@@ -14,7 +14,7 @@ export function isId(text: unknown): text is string {
 /** The id, or a ValidationError that says what the id was for. */
 export function checkedId(text: unknown, what: string): string {
   if (!isId(text)) {
-    throw new ValidationError(`${what} needs an id.`);
+    throw new ValidationError(`${what} needs an id, a UUID.`);
   }
 
   return text;
