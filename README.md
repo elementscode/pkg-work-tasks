@@ -19,8 +19,8 @@ table has `id`, `createdAt` and `updatedAt`.
 | Table | Columns |
 |---|---|
 | `workTasks.projects` | `clientId` (a `workClients.clients.id`, no foreign key), `name` (not blank, unique per client without regard to case), `status` (`workTasks.projectStatus`, default `active`), `budgetCents` (null or above zero), `rateCents` (null or zero and above), `startsOn`, `endsOn` (not before `startsOn`). `(id, clientId)` is unique so a task can reference the pair. |
-| `workTasks.tasks` | `clientId` (a `workClients.clients.id`, no foreign key), `projectId` (null, or with `clientId` a foreign key to a project's `(id, clientId)`), `title` (not blank), `notes`, `status` (`workTasks.taskStatus`, default `todo`), `assigneeUserId` (an `identity.users.id`, no foreign key), `dueOn`, `billable` (default true), `rateCents` (null or zero and above), `completedAt` (set exactly while `status` is `done`). |
-| `workTasks.timeEntries` | `taskId` (foreign key to a task), `userId` (an `identity.users.id`, no foreign key), `workedOn`, `minutes` (1 to 1440), `note`, `billable`, `rateCents` (zero and above), `invoiceLineId` (an `accountingInvoices.lines.id`, no foreign key, null until billed, and only on a billable entry). |
+| `workTasks.tasks` | `clientId` (a `workClients.clients.id`, no foreign key), `projectId` (null, or with `clientId` a foreign key to a project's `(id, clientId)`), `title` (not blank), `notes`, `status` (`workTasks.taskStatus`, default `todo`), `assigneeUserId` (an `auth.users.id`, no foreign key), `dueOn`, `billable` (default true), `rateCents` (null or zero and above), `completedAt` (set exactly while `status` is `done`). |
+| `workTasks.timeEntries` | `taskId` (foreign key to a task), `userId` (an `auth.users.id`, no foreign key), `workedOn`, `minutes` (1 to 1440), `note`, `billable`, `rateCents` (zero and above), `invoiceLineId` (an `accountingInvoices.lines.id`, no foreign key, null until billed, and only on a billable entry). |
 
 | Postgres type | TypeScript `enum` | Values |
 |---|---|---|
@@ -79,7 +79,8 @@ configure(opts?: WorkTasksOptions, hooks?: WorkTasksHooks): void
 A hook may be async, as a function that reads the app's database is. The
 package awaits every hook before it uses the result, so an `authorize` hook
 that rejects, or that answers anything but `true`, stops the call before
-anything is read or written.
+anything is read or written. The `ForbiddenError` the package throws has no
+message.
 
 `createInvoiceFor` calls `createInvoice` inside the package's `db.tx()`. A
 throw in the hook rolls back the invoice and the billed marks together. Write
@@ -117,6 +118,7 @@ such as `"2026-12-21"`.
 Projects:
 
 - `listProjects(filter?: { clientId?: string; status?: ProjectStatus }): ProjectWithTotals[]` lists projects by name, each with `taskCount`, `openTaskCount`, `minutes`, `billableMinutes` and `amountCents`, the amount of its billable time.
+- `listProjectsPage(filter, page: number, pageSize: number): Paged<ProjectWithTotals>` returns `{ rows, total }`: one page of the same list, counted from page 1, and how many projects pass the filter.
 - `findProject(id: string): ProjectWithTotals` returns one project, or throws `NotFoundError`.
 - `saveProject(input: NewProject): Project` (`@rpc`) adds a project, or with an `id` changes it. A field left out of a change keeps its value.
 - `recordProject(input: NewProject): Project` is the same write with no access check.
@@ -124,6 +126,7 @@ Projects:
 Tasks:
 
 - `listTasks(filter?: { clientId?: string; projectId?: string; assigneeUserId?: string; status?: TaskStatus; dueBy?: string; open?: boolean }): TaskWithTotals[]` lists tasks, each with the `minutes` logged on it and its `projectName`. Open tasks come first by due day, then done tasks, the last finished first.
+- `listTasksPage(filter, page: number, pageSize: number): Paged<TaskWithTotals>` returns `{ rows, total }`: one page of the same list and how many tasks pass the filter.
 - `findTask(id: string): TaskWithTotals` returns one task, or throws `NotFoundError`.
 - `saveTask(input: NewTask): Task` (`@rpc`) adds a task, or with an `id` changes it. A status of `done` sets `completedAt`.
 - `setTaskStatus(id: string, status: TaskStatus): Task` (`@rpc`) sets a task's status.
@@ -137,11 +140,13 @@ Time:
 - `updateTimeEntry(id: string, changes: TimeEntryChanges): TimeEntry` (`@rpc`) changes an unbilled entry. A billed entry is refused with a message that names its invoice line.
 - `deleteTimeEntry(id: string): void` (`@rpc`) deletes an unbilled entry.
 - `listTimeEntries(filter?: { userId?: string; clientId?: string; projectId?: string; taskId?: string; fromOn?: string; toOn?: string; unbilled?: boolean }): TimeEntryRow[]` lists entries, the latest day first, each with `taskTitle`, `projectId`, `projectName`, `clientId` and `amountCents`.
+- `listTimeEntriesPage(filter, page: number, pageSize: number): Paged<TimeEntryRow>` returns `{ rows, total }`: one page of the same list and how many entries pass the filter.
 
 Unbilled time:
 
 - `unbilledByClient(): UnbilledClient[]` returns `{ clientId, minutes, amountCents, entries, oldestOn }` for each client with unbilled time, the oldest first.
 - `unbilledLines(clientId: string, throughOn?: string): UnbilledLine[]` returns the client's unbilled time as one line per task and rate, ordered by project then task: `{ taskId, taskTitle, projectId, projectName, rateCents, minutes, amountCents, entryIds, fromOn, toOn }`.
+- `unbilledLinesByClient(): Map<string, UnbilledLine[]>` returns every client's lines by the client's id, read in one query.
 - `markBilled(entryIds: string[], invoiceLineId: string): number` sets the invoice line on the entries and returns how many. It throws and writes nothing when an entry is missing, not billable or billed already.
 - `releaseBilled(invoiceLineIds: string[]): number` sets the entries of the invoice lines back to unbilled and returns how many.
 - `createInvoiceFor(clientId: string): string` (`@rpc`) calls the `createInvoice` hook with `unbilledLines(clientId)` and returns the hook's URL. It throws a `ValidationError` when the client has no unbilled time.
@@ -157,7 +162,11 @@ Helpers that also run in the browser, from `@elements/work-tasks/models`:
 `weekStart(day)` (the Monday of the day's week), `addDays`, `daysBetween`,
 `isDay`, `localDay`, `formatDay`, `formatDate`, `formatCents`, `parseHours`,
 `hoursText`, `parseDollars`, `dollarsText`, `clientName`, `userName`,
-`initials`, `taskStatusName`, `projectStatusName` and `isPastDue`.
+`initials`, `taskStatusName`, `projectStatusName`, `taskStatusVariant` and
+`projectStatusVariant` (the `Badge` variant of a status), `isPastDue`,
+`pageNumber(value)` (the page a query string names, 1 for text that is no
+page), `lastPage(total, pageSize)` and `listUrl(path, filters, page)` (the
+address of a list with its filters and its page).
 
 ## Pages
 
@@ -169,9 +178,9 @@ each one it uses.
 
 | Folder | Tag | Data type | Route in the app | Menu label | Icon | What `load` checks and reads |
 |---|---|---|---|---|---|---|
-| `tasks` | `<Tasks>` | `TasksData` | `/work/tasks` | Tasks | `list-checks` | `Read`. Query `client`, `project` (ids) and `assignee` (an id, or `me`). |
-| `task` | `<Task>` | `TaskData` | `/work/tasks/:id` | | | `Read`. `req.params.id`. Throws `NotFoundError` for an id that names no task. |
-| `projects` | `<Projects>` | `ProjectsData` | `/work/projects` | Projects | `folder` | `Read`. Query `client` (an id) and `status`. |
+| `tasks` | `<Tasks>` | `TasksData` | `/work/tasks` | Tasks | `list-checks` | `Read`. Query `client`, `project` (ids) and `assignee` (an id, or `me`). Query `view=list` and `page` for the table of every task. |
+| `task` | `<Task>` | `TaskData` | `/work/tasks/:id` | | | `Read`. `req.params.id`. Query `page`, the page of the task's time. Throws `NotFoundError` for an id that names no task. |
+| `projects` | `<Projects>` | `ProjectsData` | `/work/projects` | Projects | `folder` | `Read`. Query `client` (an id), `status` and `page`. |
 | `project` | `<Project>` | `ProjectData` | `/work/projects/:id` | | | `Read`. `req.params.id`. Throws `NotFoundError` for an id that names no project. |
 | `time` | `<Time>` | `TimeData` | `/work/time` | Time | `clock` | `Read`. Query `week`, any day of the week to show. |
 | `unbilled` | `<Unbilled>` | `UnbilledData` | `/work/unbilled` | Unbilled | `file-text` | `Bill`. |
@@ -181,10 +190,22 @@ links in the pages use: `${path}/tasks`, `${path}/tasks/:id`,
 `${path}/projects`, `${path}/projects/:id`, `${path}/time` and
 `${path}/unbilled`.
 
+Each page starts with a `PageHeader` from `@elements/ui`, and its `<h1>` is
+the `title` that `load` returns. The filters of the tasks and projects pages
+are a `ToolbarForm`, so the filters and the page number are in the address.
+
+The lists that grow are read one page at a time. The projects page reads 50
+projects, by name. The tasks page with `view=list` reads 50 tasks of every
+status. The task page reads 25 of the task's time entries, and the project
+page reads the 20 latest. The board has every open task and the 20 done
+tasks finished last. The time page has one person's week, and the unbilled
+page has every client with unbilled time.
+
 Two smaller templates are exported for an app's own pages:
 `@elements/work-tasks/templates/task-board` (`<TaskBoard>`, the three columns
 with the quick add) and `@elements/work-tasks/templates/time-list`
-(`<TimeList>`, a table of time entries).
+(`<TimeList>`, a table of time entries with no card around it. Put it in a
+`TableFrame`, which draws the empty state and the pages).
 
 ## Wiring an app
 
