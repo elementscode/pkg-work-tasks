@@ -84,14 +84,17 @@ function toggleLabel(data: UnbilledData, row: UnbilledRow): string {
   return `Show the lines of ${clientName(data.clients, row.clientId)}`;
 }
 
-/* Creates the invoice and goes to it. The button keeps its loading state
-   until the invoice's page opens. */
+/* Creates the invoice and goes to it. The button shows its loading state
+   while the invoice is created, and no longer when the browser leaves. */
 function onCreateInvoice(row: UnbilledRow, state: InvoiceState): void {
   state.clientId = row.clientId;
   state.error = "";
 
   try {
-    redirect(createInvoiceFor(row.clientId));
+    const url = createInvoiceFor(row.clientId);
+
+    state.clientId = "";
+    redirect(url);
   } catch (err) {
     state.error = (err as Error).message;
     state.clientId = "";
