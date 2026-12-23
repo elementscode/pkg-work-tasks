@@ -1,0 +1,331 @@
+import { NotFoundError, Sql, ValidationError, db, sql } from "@elements/app";
+import { checkedDay, checkedId, checkedRate, isId, optionalDay, typed } from "./checks";
+import { taskColumns } from "./columns";
+import { allowed, authorize, clientOptions } from "./configure";
+import {
+  NewTask,
+  TASK_STATUSES,
+  Task,
+  TaskFilter,
+  TaskStatus,
+  TaskWithTotals,
+  WorkTasksAction,
+} from "./models";
+import { checkClientOffered } from "./projects";
+import { taskWithoutMoney } from "./viewer";
+
+/* Every task that passes a filter, with the minutes logged on it and the
+   name of its project. The open tasks come first, the soonest due at the
+   top, then the done ones, the last finished at the top. */
+function selectTasks(filter: Sql, limit: Sql): Sql {
+  return sql`
+    select
+      ${taskColumns()},
+      coalesce((
+        select sum(e.minutes)
+        from workTasks.timeEntries e
+        where e.taskId = t.id
+      ), 0)::int as minutes,
+      p.name as projectName
+    from workTasks.tasks t
+    left join workTasks.projects p on p.id = t.projectId
+    where ${filter}
+    order by
+      t.status,
+      t.completedAt desc nulls last,
+      t.dueOn nulls last,
+      t.createdAt,
+      t.id
+    ${limit}
+  `;
+}
+
+/* The where clause of a task filter. */
+function taskFilter(filter: TaskFilter): Sql {
+  const filters: Sql[] = [sql`true`];
+
+  if (filter.clientId !== undefined) {
+    filters.push(sql`t.clientId = ${checkedId(filter.clientId, "A client")}`);
+  }
+
+  if (filter.projectId !== undefined) {
+    filters.push(sql`t.projectId = ${checkedId(filter.projectId, "A project")}`);
+  }
+
+  if (filter.assigneeUserId !== undefined) {
+    filters.push(sql`t.assigneeUserId = ${checkedId(filter.assigneeUserId, "An assignee")}`);
+  }
+
+  if (filter.status !== undefined) {
+    filters.push(sql`t.status = ${filter.status}::workTasks.taskStatus`);
+  }
+
+  if (filter.dueBy !== undefined) {
+    filters.push(sql`t.dueOn <= ${checkedDay(filter.dueBy, "The due day")}::date`);
+  }
+
+  if (filter.open === true) {
+    filters.push(sql`t.status <> ${TaskStatus.Done}::workTasks.taskStatus`);
+  }
+
+  if (filter.open === false) {
+    filters.push(sql`t.status = ${TaskStatus.Done}::workTasks.taskStatus`);
+  }
+
+  return sql.join(filters, sql` and `);
+}
+
+/**
+ * The tasks that pass a filter, each with the minutes logged on it and the
+ * name of its project. The open tasks come first, the soonest due at the
+ * top, then the done ones, the last finished at the top.
+ *
+ * @server
+ */
+export function listTasks(filter: TaskFilter = {}): TaskWithTotals[] {
+  return db.query<TaskWithTotals>(selectTasks(taskFilter(filter), sql``)).all();
+}
+
+/**
+ * The done tasks that pass a filter, the last finished first, and no more
+ * than `count` of them. The board's Done column reads it.
+ *
+ * @server
+ */
+export function listRecentlyDone(filter: TaskFilter, count: number): TaskWithTotals[] {
+  const done = taskFilter({ ...filter, status: undefined, open: false });
+
+  return db.query<TaskWithTotals>(selectTasks(done, sql`limit ${count}::int`)).all();
+}
+
+/**
+ * The task with an id, with the minutes logged on it and the name of its
+ * project. It throws a NotFoundError when no task has the id.
+ *
+ * @server
+ */
+export function findTask(id: string): TaskWithTotals {
+  if (!isId(id)) {
+    throw new NotFoundError("No task has that id.");
+  }
+
+  return db.query<TaskWithTotals>(selectTasks(sql`t.id = ${id}`, sql``))
+    .firstOrThrow("No task has that id.");
+}
+
+/* What a task will hold: the input over the stored row, checked. */
+function checkedTask(input: NewTask, stored: Task | null): Omit<Task, "id" | "createdAt" | "updatedAt" | "completedAt"> {
+  const title = (input.title ?? "").trim();
+  const status = input.status ?? stored?.status ?? TaskStatus.Todo;
+  const projectId = input.projectId === undefined ? stored?.projectId ?? null : input.projectId;
+  const assigneeUserId = input.assigneeUserId === undefined ? stored?.assigneeUserId ?? null : input.assigneeUserId;
+  const dueOn = input.dueOn === undefined ? stored?.dueOn ?? null : input.dueOn;
+  const rateCents = input.rateCents === undefined ? stored?.rateCents ?? null : input.rateCents;
+
+  if (title === "") {
+    throw new ValidationError("A task needs a title.");
+  }
+
+  if (!TASK_STATUSES.includes(status)) {
+    throw new ValidationError("A task is todo, doing or done.");
+  }
+
+  return {
+    clientId: checkedId(input.clientId, "A task's client"),
+    projectId: projectId === null || projectId === "" ? null : checkedId(projectId, "A task's project"),
+    title,
+    notes: input.notes === undefined ? stored?.notes ?? null : typed(input.notes),
+    status,
+    assigneeUserId: assigneeUserId === null || assigneeUserId === "" ? null : checkedId(assigneeUserId, "An assignee"),
+    dueOn: optionalDay(dueOn, "The due day"),
+    billable: input.billable ?? stored?.billable ?? true,
+    rateCents: checkedRate(rateCents),
+  };
+}
+
+/* Refuses a project that is not a project of the client. The database
+   holds the same rule with the foreign key on the pair. */
+function checkProjectOfClient(projectId: string | null, clientId: string): void {
+  if (projectId === null) {
+    return;
+  }
+
+  const project = db.query<{ clientId: string }>`
+    select p.clientId
+    from workTasks.projects p
+    where p.id = ${projectId}
+  `.first();
+
+  if (!project) {
+    throw new ValidationError("No project has that id.");
+  }
+
+  if (project.clientId !== clientId) {
+    throw new ValidationError("That project belongs to another client.");
+  }
+}
+
+/* Refuses to move a task to another client once any of its time is billed.
+   The database holds the same rule with a trigger. */
+function checkNoBilledTime(taskId: string): void {
+  const billed = db.query<{ id: string }>`
+    select e.id
+    from workTasks.timeEntries e
+    where
+      e.taskId = ${taskId}
+      and e.invoiceLineId is not null
+    limit 1
+  `;
+
+  if (!billed.empty()) {
+    throw new ValidationError("A task with billed time cannot move to another client.");
+  }
+}
+
+/**
+ * Adds a task, or with an id changes it, with no access check. An app calls
+ * it from a seed or a job. In a change, a field left out keeps its value. A
+ * status of done sets completedAt to now, and any other status clears it.
+ * A task's project must be a project of the task's client.
+ *
+ * @server
+ */
+export function recordTask(input: NewTask): Task {
+  return db.tx(() => {
+    if (input.id === undefined) {
+      const added = checkedTask(input, null);
+
+      checkProjectOfClient(added.projectId, added.clientId);
+
+      return db.query<Task>`
+        insert into workTasks.tasks as t (
+          clientId,
+          projectId,
+          title,
+          notes,
+          status,
+          assigneeUserId,
+          dueOn,
+          billable,
+          rateCents,
+          completedAt
+        ) values (
+          ${added.clientId},
+          ${added.projectId}::uuid,
+          ${added.title},
+          ${added.notes}::text,
+          ${added.status}::workTasks.taskStatus,
+          ${added.assigneeUserId}::uuid,
+          ${added.dueOn}::date,
+          ${added.billable},
+          ${added.rateCents}::bigint,
+          case when ${added.status === TaskStatus.Done}::boolean then now() end
+        )
+        returning ${taskColumns()}
+      `.firstOrThrow();
+    }
+
+    const stored = findTask(input.id);
+    const changed = checkedTask(input, stored);
+
+    checkProjectOfClient(changed.projectId, changed.clientId);
+
+    if (changed.clientId !== stored.clientId) {
+      checkNoBilledTime(stored.id);
+    }
+
+    // A task that was already done keeps the instant it was finished.
+    return db.query<Task>`
+      update workTasks.tasks t
+      set
+        clientId = ${changed.clientId},
+        projectId = ${changed.projectId}::uuid,
+        title = ${changed.title},
+        notes = ${changed.notes}::text,
+        status = ${changed.status}::workTasks.taskStatus,
+        assigneeUserId = ${changed.assigneeUserId}::uuid,
+        dueOn = ${changed.dueOn}::date,
+        billable = ${changed.billable},
+        rateCents = ${changed.rateCents}::bigint,
+        completedAt = case when ${changed.status === TaskStatus.Done}::boolean then coalesce(t.completedAt, now()) end
+      where t.id = ${stored.id}
+      returning ${taskColumns()}
+    `.firstOrThrow();
+  });
+}
+
+/**
+ * Adds a task, or with an id changes it. A status of done sets completedAt.
+ * Setting or changing a task's rate also needs the Bill action, and a
+ * caller without it gets the task back with a null rateCents.
+ *
+ * @rpc
+ */
+export function saveTask(input: NewTask): Task {
+  authorize(WorkTasksAction.ManageTasks);
+
+  const stored = input.id === undefined ? null : findTask(input.id);
+
+  if (input.rateCents !== undefined && input.rateCents !== (stored?.rateCents ?? null)) {
+    authorize(WorkTasksAction.Bill);
+  }
+
+  if (stored === null || stored.clientId !== input.clientId) {
+    checkClientOffered(checkedId(input.clientId, "A task's client"));
+  }
+
+  const saved = recordTask(input);
+
+  return allowed(WorkTasksAction.Bill) ? saved : taskWithoutMoney(saved);
+}
+
+/**
+ * Sets a task's status. Done sets completedAt to now, and any other status
+ * clears it. A caller without the Bill action gets the task back with a
+ * null rateCents.
+ *
+ * @rpc
+ */
+export function setTaskStatus(id: string, status: TaskStatus): Task {
+  authorize(WorkTasksAction.ManageTasks);
+
+  const stored = findTask(id);
+  const saved = recordTask({ id: stored.id, clientId: stored.clientId, title: stored.title, status });
+
+  return allowed(WorkTasksAction.Bill) ? saved : taskWithoutMoney(saved);
+}
+
+/**
+ * The hourly rate, in whole cents, of time logged on a task now: the task's
+ * rate, else its project's, else the default rate of its client from the
+ * app's clients hook, else 0.
+ *
+ * @server
+ */
+export function resolveRateCents(taskId: string): number {
+  if (!isId(taskId)) {
+    throw new NotFoundError("No task has that id.");
+  }
+
+  const rates = db.query<{ clientId: string; taskRateCents: number | null; projectRateCents: number | null }>`
+    select
+      t.clientId,
+      t.rateCents::float8 as taskRateCents,
+      p.rateCents::float8 as projectRateCents
+    from workTasks.tasks t
+    left join workTasks.projects p on p.id = t.projectId
+    where t.id = ${taskId}
+  `.firstOrThrow("No task has that id.");
+
+  if (rates.taskRateCents !== null) {
+    return rates.taskRateCents;
+  }
+
+  if (rates.projectRateCents !== null) {
+    return rates.projectRateCents;
+  }
+
+  const client = clientOptions().find((each) => each.id === rates.clientId);
+
+  return client ? client.defaultRateCents : 0;
+}

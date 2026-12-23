@@ -1,0 +1,273 @@
+import { NotFoundError, Sql, ValidationError, db, sql } from "@elements/app";
+import { checkedDay, checkedId, checkedRate, isId, typed } from "./checks";
+import { entryCentsSql, timeEntryColumns } from "./columns";
+import { allowed, authorize, currentUser } from "./configure";
+import {
+  NewTimeEntry,
+  TimeEntry,
+  TimeEntryChanges,
+  TimeEntryFilter,
+  TimeEntryRow,
+  WorkTasksAction,
+} from "./models";
+import { findTask, resolveRateCents } from "./tasks";
+import { timeWithoutMoney } from "./viewer";
+
+/* Whole minutes from one minute to a day. */
+function checkedMinutes(minutes: number): number {
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
+    throw new ValidationError("Time is from 1 minute to 24 hours.");
+  }
+
+  return minutes;
+}
+
+/* The task time is logged on, or a ValidationError when there is none. */
+function taskOf(taskId: string): { id: string; billable: boolean } {
+  if (!isId(taskId)) {
+    throw new ValidationError("Time is logged on a task.");
+  }
+
+  const task = db.query<{ id: string; billable: boolean }>`
+    select
+      t.id,
+      t.billable
+    from workTasks.tasks t
+    where t.id = ${taskId}
+  `.first();
+
+  if (!task) {
+    throw new ValidationError("No task has that id.");
+  }
+
+  return task;
+}
+
+/* The stored row of a time entry. */
+function readTimeEntry(id: string): TimeEntry {
+  if (!isId(id)) {
+    throw new NotFoundError("No time entry has that id.");
+  }
+
+  return db.query<TimeEntry>`
+    select ${timeEntryColumns()}
+    from workTasks.timeEntries e
+    where e.id = ${id}
+  `.firstOrThrow("No time entry has that id.");
+}
+
+/**
+ * Logs time for a person with no access check and no current user, for an
+ * app's seed or job. With no rateCents the entry takes the rate of its task
+ * as it is now (the task's, else the project's, else the client's default),
+ * and keeps it when a rate changes later. With no billable it takes the
+ * task's.
+ *
+ * @server
+ */
+export function recordTime(input: NewTimeEntry & { userId: string }): TimeEntry {
+  return db.tx(() => {
+    const task = taskOf(input.taskId);
+    const rateCents = checkedRate(input.rateCents ?? resolveRateCents(task.id));
+
+    return db.query<TimeEntry>`
+      insert into workTasks.timeEntries as e (
+        taskId,
+        userId,
+        workedOn,
+        minutes,
+        note,
+        billable,
+        rateCents
+      ) values (
+        ${task.id},
+        ${checkedId(input.userId, "The person who did the work")},
+        ${checkedDay(input.workedOn, "The day")}::date,
+        ${checkedMinutes(input.minutes)},
+        ${typed(input.note)}::text,
+        ${input.billable ?? task.billable},
+        ${rateCents}::bigint
+      )
+      returning ${timeEntryColumns()}
+    `.firstOrThrow();
+  });
+}
+
+/**
+ * Logs time on a task. With no userId it is the current user's, from the
+ * app's currentUserId hook. One's own time needs the LogTime action and
+ * someone else's needs ManageTime. Giving a rateCents also needs the Bill
+ * action, and a caller without it gets the entry back with a rateCents
+ * of 0.
+ *
+ * @rpc
+ */
+export function logTime(input: NewTimeEntry): TimeEntry {
+  const me = currentUser();
+  const own = input.userId === undefined || input.userId === me;
+
+  authorize(own ? WorkTasksAction.LogTime : WorkTasksAction.ManageTime);
+
+  if (input.rateCents !== undefined) {
+    authorize(WorkTasksAction.Bill);
+  }
+
+  const userId = input.userId ?? me;
+
+  if (userId === null) {
+    throw new ValidationError("Nobody is signed in to log this time for.");
+  }
+
+  const saved = recordTime({ ...input, userId });
+
+  return allowed(WorkTasksAction.Bill) ? saved : timeWithoutMoney(saved);
+}
+
+/* Authorizes a change to an entry: LogTime for the current user's own
+   entry and ManageTime for anybody else's. Then refuses a billed entry. */
+function authorizeChange(entry: TimeEntry, what: string): void {
+  const own = entry.userId === currentUser();
+
+  authorize(own ? WorkTasksAction.LogTime : WorkTasksAction.ManageTime);
+
+  if (entry.invoiceLineId !== null) {
+    throw new ValidationError(
+      `This time is billed on invoice line ${entry.invoiceLineId} and cannot be ${what}.`,
+    );
+  }
+}
+
+/**
+ * Changes a time entry that is not billed. One's own entry needs the
+ * LogTime action and someone else's needs ManageTime. A field left out
+ * keeps its value. Moving the entry to another task takes that task's rate
+ * unless a rateCents is given, and giving one also needs the Bill action. A
+ * billed entry is refused with a message that names its invoice line.
+ *
+ * @rpc
+ */
+export function updateTimeEntry(id: string, changes: TimeEntryChanges): TimeEntry {
+  const stored = readTimeEntry(id);
+
+  authorizeChange(stored, "changed");
+
+  if (changes.rateCents !== undefined && changes.rateCents !== stored.rateCents) {
+    authorize(WorkTasksAction.Bill);
+  }
+
+  const saved = db.tx(() => {
+    const task = taskOf(changes.taskId ?? stored.taskId);
+    let rateCents = changes.rateCents ?? stored.rateCents;
+
+    if (task.id !== stored.taskId && changes.rateCents === undefined) {
+      rateCents = resolveRateCents(task.id);
+    }
+
+    return db.query<TimeEntry>`
+      update workTasks.timeEntries e
+      set
+        taskId = ${task.id},
+        workedOn = ${checkedDay(changes.workedOn ?? stored.workedOn, "The day")}::date,
+        minutes = ${checkedMinutes(changes.minutes ?? stored.minutes)},
+        note = ${changes.note === undefined ? stored.note : typed(changes.note)}::text,
+        billable = ${changes.billable ?? stored.billable},
+        rateCents = ${checkedRate(rateCents)}::bigint
+      where e.id = ${stored.id}
+      returning ${timeEntryColumns()}
+    `.firstOrThrow();
+  });
+
+  return allowed(WorkTasksAction.Bill) ? saved : timeWithoutMoney(saved);
+}
+
+/**
+ * Deletes a time entry that is not billed. One's own entry needs the
+ * LogTime action and someone else's needs ManageTime. A billed entry is
+ * refused with a message that names its invoice line.
+ *
+ * @rpc
+ */
+export function deleteTimeEntry(id: string): void {
+  const stored = readTimeEntry(id);
+
+  authorizeChange(stored, "deleted");
+
+  db.query`
+    delete from workTasks.timeEntries e
+    where e.id = ${stored.id}
+  `;
+}
+
+/**
+ * The time entries that pass a filter, the latest day first, each with its
+ * task, project, client and amount. unbilled true keeps the billable
+ * entries no invoice has billed.
+ *
+ * @server
+ */
+export function listTimeEntries(filter: TimeEntryFilter = {}): TimeEntryRow[] {
+  const filters: Sql[] = [sql`true`];
+
+  if (filter.userId !== undefined) {
+    filters.push(sql`e.userId = ${checkedId(filter.userId, "A person")}`);
+  }
+
+  if (filter.clientId !== undefined) {
+    filters.push(sql`t.clientId = ${checkedId(filter.clientId, "A client")}`);
+  }
+
+  if (filter.projectId !== undefined) {
+    filters.push(sql`t.projectId = ${checkedId(filter.projectId, "A project")}`);
+  }
+
+  if (filter.taskId !== undefined) {
+    filters.push(sql`e.taskId = ${checkedId(filter.taskId, "A task")}`);
+  }
+
+  if (filter.fromOn !== undefined) {
+    filters.push(sql`e.workedOn >= ${checkedDay(filter.fromOn, "The first day")}::date`);
+  }
+
+  if (filter.toOn !== undefined) {
+    filters.push(sql`e.workedOn <= ${checkedDay(filter.toOn, "The last day")}::date`);
+  }
+
+  if (filter.unbilled === true) {
+    filters.push(sql`e.billable and e.invoiceLineId is null`);
+  }
+
+  return db.query<TimeEntryRow>`
+    select
+      ${timeEntryColumns()},
+      t.title as taskTitle,
+      t.projectId,
+      p.name as projectName,
+      t.clientId,
+      ${entryCentsSql()}::float8 as amountCents
+    from workTasks.timeEntries e
+    join workTasks.tasks t on t.id = e.taskId
+    left join workTasks.projects p on p.id = t.projectId
+    where ${sql.join(filters, sql` and `)}
+    order by
+      e.workedOn desc,
+      e.createdAt desc,
+      e.id
+  `.all();
+}
+
+/**
+ * One time entry as listTimeEntries gives it. A page adds it to its rows
+ * after a write.
+ *
+ * @server
+ */
+export function findTimeEntryRow(id: string): TimeEntryRow {
+  const stored = readTimeEntry(id);
+  const row = listTimeEntries({ taskId: stored.taskId }).find((each) => each.id === stored.id);
+
+  if (!row) {
+    throw new NotFoundError("No time entry has that id.");
+  }
+
+  return row;
+}

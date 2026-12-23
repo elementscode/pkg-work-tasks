@@ -1,0 +1,492 @@
+/** What a person can do with the work. The app's authorize hook is given one. */
+export enum WorkTasksAction {
+  /** Open the tasks, task, projects, project and time pages. */
+  Read,
+
+  /** Add a task, change a task and set a task's status. */
+  ManageTasks,
+
+  /** Add a project and change a project. */
+  ManageProjects,
+
+  /** Add, change and delete one's own time entries that are not billed. */
+  LogTime,
+
+  /** Add, change and delete anybody's time entries that are not billed. */
+  ManageTime,
+
+  /** Open the unbilled page, create an invoice, and see and set rates, budgets and dollar amounts. */
+  Bill,
+}
+
+/**
+ * Where a project stands. The values are the labels of the Postgres type
+ * workTasks.projectStatus.
+ */
+export enum ProjectStatus {
+  Active = "active",
+  OnHold = "onHold",
+  Done = "done",
+}
+
+/** Every project status, in the order a project moves through them. */
+export const PROJECT_STATUSES: ProjectStatus[] = [
+  ProjectStatus.Active,
+  ProjectStatus.OnHold,
+  ProjectStatus.Done,
+];
+
+/**
+ * Where a task stands. The values are the labels of the Postgres type
+ * workTasks.taskStatus. A done task has a completedAt.
+ */
+export enum TaskStatus {
+  Todo = "todo",
+  Doing = "doing",
+  Done = "done",
+}
+
+/** Every task status, in the order of the board's columns. */
+export const TASK_STATUSES: TaskStatus[] = [
+  TaskStatus.Todo,
+  TaskStatus.Doing,
+  TaskStatus.Done,
+];
+
+/**
+ * A group of work for a client. A day is "2026-12-21". budgetCents is what
+ * the client agreed to spend, and rateCents is an hourly rate that overrides
+ * the client's default. Each is null when there is none.
+ */
+export interface Project {
+  id: string;
+  createdAt: Date;
+  updatedAt: Date;
+  clientId: string;
+  name: string;
+  status: ProjectStatus;
+  budgetCents: number | null;
+  rateCents: number | null;
+  startsOn: string | null;
+  endsOn: string | null;
+}
+
+/**
+ * A project to add, or with an id, the changes to a project. In a change, a
+ * field left out keeps its value, and null removes a budget, a rate or a day.
+ */
+export interface NewProject {
+  id?: string;
+  clientId: string;
+  name: string;
+  status?: ProjectStatus;
+  budgetCents?: number | null;
+  rateCents?: number | null;
+  startsOn?: string | null;
+  endsOn?: string | null;
+}
+
+/**
+ * A project with what was done on it. amountCents is the amount of its
+ * billable time, which is the budget used.
+ */
+export interface ProjectWithTotals extends Project {
+  taskCount: number;
+  openTaskCount: number;
+  minutes: number;
+  billableMinutes: number;
+  amountCents: number;
+}
+
+/**
+ * One piece of work for a client. rateCents is an hourly rate that overrides
+ * the project's and the client's, or null. completedAt is set exactly while
+ * the status is done.
+ */
+export interface Task {
+  id: string;
+  createdAt: Date;
+  updatedAt: Date;
+  clientId: string;
+  projectId: string | null;
+  title: string;
+  notes: string | null;
+  status: TaskStatus;
+  assigneeUserId: string | null;
+  dueOn: string | null;
+  billable: boolean;
+  rateCents: number | null;
+  completedAt: Date | null;
+}
+
+/**
+ * A task to add, or with an id, the changes to a task. In a change, a field
+ * left out keeps its value, and null removes a project, the notes, an
+ * assignee, a due day or a rate.
+ */
+export interface NewTask {
+  id?: string;
+  clientId: string;
+  projectId?: string | null;
+  title: string;
+  notes?: string | null;
+  status?: TaskStatus;
+  assigneeUserId?: string | null;
+  dueOn?: string | null;
+  billable?: boolean;
+  rateCents?: number | null;
+}
+
+/** A task with the minutes logged on it and the name of its project. */
+export interface TaskWithTotals extends Task {
+  minutes: number;
+  projectName: string | null;
+}
+
+/** What narrows a list of projects. */
+export interface ProjectFilter {
+  clientId?: string;
+  status?: ProjectStatus;
+}
+
+/**
+ * What narrows a list of tasks. dueBy keeps the tasks due on or before a
+ * day. open true keeps the tasks that are not done, and open false keeps
+ * the done ones.
+ */
+export interface TaskFilter {
+  clientId?: string;
+  projectId?: string;
+  assigneeUserId?: string;
+  status?: TaskStatus;
+  dueBy?: string;
+  open?: boolean;
+}
+
+/**
+ * Time logged on a task. rateCents is the hourly rate when the entry was
+ * written. invoiceLineId is the invoice line that billed it, or null.
+ */
+export interface TimeEntry {
+  id: string;
+  createdAt: Date;
+  updatedAt: Date;
+  taskId: string;
+  userId: string;
+  workedOn: string;
+  minutes: number;
+  note: string | null;
+  billable: boolean;
+  rateCents: number;
+  invoiceLineId: string | null;
+}
+
+/**
+ * Time to log. With no userId it is the current user's. With no billable it
+ * takes the task's. With no rateCents it takes the task's rate, else the
+ * project's, else the client's default.
+ */
+export interface NewTimeEntry {
+  taskId: string;
+  userId?: string;
+  workedOn: string;
+  minutes: number;
+  note?: string | null;
+  billable?: boolean;
+  rateCents?: number;
+}
+
+/** The changes to a time entry. A field left out keeps its value. */
+export interface TimeEntryChanges {
+  taskId?: string;
+  workedOn?: string;
+  minutes?: number;
+  note?: string | null;
+  billable?: boolean;
+  rateCents?: number;
+}
+
+/** A time entry with its task, project and client, and its amount. */
+export interface TimeEntryRow extends TimeEntry {
+  taskTitle: string;
+  projectId: string | null;
+  projectName: string | null;
+  clientId: string;
+  amountCents: number;
+}
+
+/**
+ * What narrows a list of time entries. fromOn and toOn are the first and
+ * last day. unbilled true keeps the billable entries no invoice has billed.
+ */
+export interface TimeEntryFilter {
+  userId?: string;
+  clientId?: string;
+  projectId?: string;
+  taskId?: string;
+  fromOn?: string;
+  toOn?: string;
+  unbilled?: boolean;
+}
+
+/** A client that can be given work, from the app's clients hook. */
+export interface ClientOption {
+  id: string;
+  name: string;
+  defaultRateCents: number;
+}
+
+/** A person a task can be assigned to, from the app's users hook. */
+export interface UserOption {
+  id: string;
+  name: string;
+}
+
+/** A client's billable time that no invoice has billed. */
+export interface UnbilledClient {
+  clientId: string;
+  minutes: number;
+  amountCents: number;
+  entries: number;
+  oldestOn: string;
+}
+
+/**
+ * A client's unbilled time on one task at one rate, which becomes one line
+ * of an invoice. amountCents is the sum of the amounts of its entries.
+ */
+export interface UnbilledLine {
+  taskId: string;
+  taskTitle: string;
+  projectId: string | null;
+  projectName: string | null;
+  rateCents: number;
+  minutes: number;
+  amountCents: number;
+  entryIds: string[];
+  fromOn: string;
+  toOn: string;
+}
+
+/** The time of one week, which starts on the Monday weekStartsOn. */
+export interface WeekHours {
+  weekStartsOn: string;
+  billableMinutes: number;
+  nonBillableMinutes: number;
+}
+
+/** Billable and other minutes over a period. */
+export interface MinutesSplit {
+  billableMinutes: number;
+  nonBillableMinutes: number;
+}
+
+/** Every client's unbilled time added up. */
+export interface UnbilledTotals {
+  amountCents: number;
+  minutes: number;
+  clients: number;
+}
+
+/** The project a select offers: its id, client and name. */
+export interface ProjectOption {
+  id: string;
+  clientId: string;
+  name: string;
+}
+
+/**
+ * The amount of a time entry in whole cents: its minutes at its hourly rate,
+ * rounded to the nearest cent. The queries compute the same amount.
+ */
+export function entryCents(minutes: number, rateCents: number): number {
+  return Math.round(minutes * rateCents / 60);
+}
+
+/** Minutes as hours with at most two decimals: 450 is "7.5 h". */
+export function formatHours(minutes: number): string {
+  return `${Number((minutes / 60).toFixed(2))} h`;
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Whether text is a calendar day that exists, written "2026-12-21". */
+export function isDay(text: unknown): text is string {
+  if (typeof text !== "string" || !DAY.test(text)) {
+    return false;
+  }
+
+  const date = new Date(`${text}T00:00:00Z`);
+
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text;
+}
+
+/** The day a number of days after a day. A negative number goes back. */
+export function addDays(day: string, days: number): string {
+  const date = new Date(`${day}T00:00:00Z`);
+
+  date.setUTCDate(date.getUTCDate() + days);
+
+  return date.toISOString().slice(0, 10);
+}
+
+/** The Monday of the week a day is in, as "2026-12-21". */
+export function weekStart(day: string): string {
+  const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
+
+  // getUTCDay counts from Sunday, and a week here starts on Monday.
+  return addDays(day, -((weekday + 6) % 7));
+}
+
+/** The whole days from one day to a later one. */
+export function daysBetween(fromOn: string, toOn: string): number {
+  const from = new Date(`${fromOn}T00:00:00Z`).getTime();
+  const to = new Date(`${toOn}T00:00:00Z`).getTime();
+
+  return Math.round((to - from) / 86400000);
+}
+
+/** The calendar day of an instant where the code runs, as "2026-12-21". */
+export function localDay(at: Date): string {
+  const month = String(at.getMonth() + 1).padStart(2, "0");
+  const day = String(at.getDate()).padStart(2, "0");
+
+  return `${at.getFullYear()}-${month}-${day}`;
+}
+
+/** A day for a person to read: "Mon, Dec 21". */
+export function formatDay(day: string): string {
+  return new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+/** A day with its year: "Dec 21, 2026". */
+export function formatDate(day: string): string {
+  return new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+/**
+ * Whole cents as money: "$1,234.50". whole true leaves the cents out, for a
+ * budget: "$60,000".
+ */
+export function formatCents(cents: number, currency: string, whole: boolean = false): string {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency,
+    minimumFractionDigits: whole ? 0 : 2,
+    maximumFractionDigits: whole ? 0 : 2,
+  }).format(cents / 100);
+}
+
+/**
+ * The minutes a person typed as hours: "1.5" and "1:30" are both 90. It is
+ * null for text that is not a time from one minute to a day.
+ */
+export function parseHours(text: string): number | null {
+  const typed = text.trim();
+  let minutes = Number.NaN;
+
+  if (/^\d{1,2}:[0-5]\d$/.test(typed)) {
+    const parts = typed.split(":");
+
+    minutes = Number(parts[0]) * 60 + Number(parts[1]);
+  } else if (/^(\d+\.?\d*|\.\d+)$/.test(typed)) {
+    minutes = Math.round(Number(typed) * 60);
+  }
+
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
+    return null;
+  }
+
+  return minutes;
+}
+
+/**
+ * The whole cents a person typed as dollars: "150" and "150.00" are both
+ * 15000. It is null for text that is not an amount of zero or more.
+ */
+export function parseDollars(text: string): number | null {
+  const typed = text.trim().replace(/^\$/, "").replace(/,/g, "");
+
+  if (!/^\d+(\.\d{1,2})?$/.test(typed)) {
+    return null;
+  }
+
+  return Math.round(Number(typed) * 100);
+}
+
+/** Whole cents as the dollars a field shows: 15000 is "150", 15050 is "150.50". */
+export function dollarsText(cents: number | null): string {
+  if (cents === null) {
+    return "";
+  }
+
+  if (cents % 100 === 0) {
+    return String(cents / 100);
+  }
+
+  return (cents / 100).toFixed(2);
+}
+
+/** A client's name, or the start of its id when the app's clients hook does not name it. */
+export function clientName(clients: ClientOption[], clientId: string): string {
+  const client = clients.find((each) => each.id === clientId);
+
+  return client ? client.name : clientId.slice(0, 8);
+}
+
+/** A person's name, or the start of the id when the app's users hook does not name them. */
+export function userName(users: UserOption[], userId: string): string {
+  const user = users.find((each) => each.id === userId);
+
+  return user ? user.name : userId.slice(0, 8);
+}
+
+/** The initials of a name, two letters at most: "Ada Lovelace" is "AL". */
+export function initials(name: string): string {
+  const words = name.trim().split(/\s+/).filter((word) => word !== "");
+  const first = words[0]?.[0] ?? "";
+  const last = words.length > 1 ? words[words.length - 1][0] : "";
+
+  return (first + last).toUpperCase();
+}
+
+/** What a task status is called on a page. */
+export function taskStatusName(status: TaskStatus): string {
+  if (status === TaskStatus.Todo) {
+    return "Todo";
+  }
+
+  if (status === TaskStatus.Doing) {
+    return "Doing";
+  }
+
+  return "Done";
+}
+
+/** What a project status is called on a page. */
+export function projectStatusName(status: ProjectStatus): string {
+  if (status === ProjectStatus.Active) {
+    return "Active";
+  }
+
+  if (status === ProjectStatus.OnHold) {
+    return "On hold";
+  }
+
+  return "Done";
+}
+
+/** Whether a task is late: it has a due day before today and is not done. */
+export function isPastDue(task: Task, today: string): boolean {
+  return task.dueOn !== null && task.dueOn < today && task.status !== TaskStatus.Done;
+}

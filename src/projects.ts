@@ -1,0 +1,265 @@
+import { NotFoundError, Sql, ValidationError, db, sql } from "@elements/app";
+import { checkedId, checkedRate, isId, optionalDay } from "./checks";
+import { entryCentsSql, projectColumns } from "./columns";
+import { allowed, authorize, clientOptions, workTasksHooks } from "./configure";
+import {
+  NewProject,
+  PROJECT_STATUSES,
+  Project,
+  ProjectFilter,
+  ProjectStatus,
+  ProjectWithTotals,
+  TaskStatus,
+  WorkTasksAction,
+} from "./models";
+import { projectWithoutMoney } from "./viewer";
+
+/* Every project that passes a filter, with its counts of tasks and the time
+   logged on them. */
+function selectProjects(filter: Sql): Sql {
+  return sql`
+    select
+      ${projectColumns()},
+      (
+        select count(*)
+        from workTasks.tasks t
+        where t.projectId = p.id
+      )::int as taskCount,
+      (
+        select count(*)
+        from workTasks.tasks t
+        where
+          t.projectId = p.id
+          and t.status <> ${TaskStatus.Done}::workTasks.taskStatus
+      )::int as openTaskCount,
+      coalesce(w.minutes, 0)::int as minutes,
+      coalesce(w.billableMinutes, 0)::int as billableMinutes,
+      coalesce(w.amountCents, 0)::float8 as amountCents
+    from workTasks.projects p
+    left join lateral (
+      select
+        sum(e.minutes) as minutes,
+        sum(e.minutes) filter (where e.billable) as billableMinutes,
+        sum(${entryCentsSql()}) filter (where e.billable) as amountCents
+      from workTasks.timeEntries e
+      join workTasks.tasks t on t.id = e.taskId
+      where t.projectId = p.id
+    ) w on true
+    where ${filter}
+    order by
+      lower(p.name),
+      p.id
+  `;
+}
+
+/**
+ * The projects, by name, each with its tasks counted and its time added up.
+ * amountCents is the amount of the project's billable time, which is how
+ * much of its budget is used.
+ *
+ * @server
+ */
+export function listProjects(filter: ProjectFilter = {}): ProjectWithTotals[] {
+  const filters: Sql[] = [sql`true`];
+
+  if (filter.clientId !== undefined) {
+    filters.push(sql`p.clientId = ${checkedId(filter.clientId, "A client")}`);
+  }
+
+  if (filter.status !== undefined) {
+    filters.push(sql`p.status = ${filter.status}::workTasks.projectStatus`);
+  }
+
+  return db.query<ProjectWithTotals>(selectProjects(sql.join(filters, sql` and `))).all();
+}
+
+/**
+ * The project with an id, with its totals. It throws a NotFoundError when
+ * no project has the id.
+ *
+ * @server
+ */
+export function findProject(id: string): ProjectWithTotals {
+  if (!isId(id)) {
+    throw new NotFoundError("No project has that id.");
+  }
+
+  return db.query<ProjectWithTotals>(selectProjects(sql`p.id = ${id}`))
+    .firstOrThrow("No project has that id.");
+}
+
+/* The stored row of a project, with no totals. */
+function readProject(id: string): Project {
+  if (!isId(id)) {
+    throw new NotFoundError("No project has that id.");
+  }
+
+  return db.query<Project>`
+    select ${projectColumns()}
+    from workTasks.projects p
+    where p.id = ${id}
+  `.firstOrThrow("No project has that id.");
+}
+
+/* What a project will hold: the input over the stored row, checked. */
+function checkedProject(input: NewProject, stored: Project | null): Omit<Project, "id" | "createdAt" | "updatedAt"> {
+  const name = (input.name ?? "").trim();
+  const status = input.status ?? stored?.status ?? ProjectStatus.Active;
+  const budgetCents = input.budgetCents === undefined ? stored?.budgetCents ?? null : input.budgetCents;
+  const rateCents = input.rateCents === undefined ? stored?.rateCents ?? null : input.rateCents;
+  const startsOn = input.startsOn === undefined ? stored?.startsOn ?? null : input.startsOn;
+  const endsOn = input.endsOn === undefined ? stored?.endsOn ?? null : input.endsOn;
+
+  if (name === "") {
+    throw new ValidationError("A project needs a name.");
+  }
+
+  if (!PROJECT_STATUSES.includes(status)) {
+    throw new ValidationError("A project is active, on hold or done.");
+  }
+
+  if (budgetCents !== null && (!Number.isInteger(budgetCents) || budgetCents <= 0)) {
+    throw new ValidationError("A budget must be a whole number of cents above zero.");
+  }
+
+  const checked = {
+    clientId: checkedId(input.clientId, "A project's client"),
+    name,
+    status,
+    budgetCents,
+    rateCents: checkedRate(rateCents),
+    startsOn: optionalDay(startsOn, "The start day"),
+    endsOn: optionalDay(endsOn, "The end day"),
+  };
+
+  if (checked.startsOn !== null && checked.endsOn !== null && checked.endsOn < checked.startsOn) {
+    throw new ValidationError("A project cannot end before it starts.");
+  }
+
+  return checked;
+}
+
+/* Refuses a second project of a name for a client, whatever its capitals. */
+function checkNameFree(clientId: string, name: string, id: string | null): void {
+  const taken = db.query<{ id: string }>`
+    select p.id
+    from workTasks.projects p
+    where
+      p.clientId = ${clientId}
+      and lower(p.name) = lower(${name})
+  `.first();
+
+  if (taken && taken.id !== id) {
+    throw new ValidationError(`This client already has a project named ${name}.`);
+  }
+}
+
+/**
+ * Adds a project, or with an id changes it, with no access check. An app
+ * calls it from a seed or a job. In a change, a field left out keeps its
+ * value. A client has one project of a name, and a project with tasks
+ * stays with its client.
+ *
+ * @server
+ */
+export function recordProject(input: NewProject): Project {
+  return db.tx(() => {
+    if (input.id === undefined) {
+      const added = checkedProject(input, null);
+
+      checkNameFree(added.clientId, added.name, null);
+
+      return db.query<Project>`
+        insert into workTasks.projects as p (
+          clientId,
+          name,
+          status,
+          budgetCents,
+          rateCents,
+          startsOn,
+          endsOn
+        ) values (
+          ${added.clientId},
+          ${added.name},
+          ${added.status}::workTasks.projectStatus,
+          ${added.budgetCents}::bigint,
+          ${added.rateCents}::bigint,
+          ${added.startsOn}::date,
+          ${added.endsOn}::date
+        )
+        returning ${projectColumns()}
+      `.firstOrThrow();
+    }
+
+    const stored = readProject(input.id);
+    const changed = checkedProject(input, stored);
+
+    checkNameFree(changed.clientId, changed.name, stored.id);
+
+    if (changed.clientId !== stored.clientId) {
+      const tasks = db.query<{ id: string }>`
+        select t.id
+        from workTasks.tasks t
+        where t.projectId = ${stored.id}
+        limit 1
+      `;
+
+      if (!tasks.empty()) {
+        throw new ValidationError("A project with tasks cannot move to another client.");
+      }
+    }
+
+    return db.query<Project>`
+      update workTasks.projects p
+      set
+        clientId = ${changed.clientId},
+        name = ${changed.name},
+        status = ${changed.status}::workTasks.projectStatus,
+        budgetCents = ${changed.budgetCents}::bigint,
+        rateCents = ${changed.rateCents}::bigint,
+        startsOn = ${changed.startsOn}::date,
+        endsOn = ${changed.endsOn}::date
+      where p.id = ${stored.id}
+      returning ${projectColumns()}
+    `.firstOrThrow();
+  });
+}
+
+/* Whether the client is one the app's clients hook offers. With no hook
+   every client id is taken as given. */
+export function checkClientOffered(clientId: string): void {
+  if (!workTasksHooks().clients) {
+    return;
+  }
+
+  if (!clientOptions().some((client) => client.id === clientId)) {
+    throw new ValidationError("No client that can be given work has that id.");
+  }
+}
+
+/**
+ * Adds a project, or with an id changes it. Setting or changing a budget or
+ * a rate also needs the Bill action, and a caller without it gets the
+ * project back with a null budgetCents and rateCents.
+ *
+ * @rpc
+ */
+export function saveProject(input: NewProject): Project {
+  authorize(WorkTasksAction.ManageProjects);
+
+  const stored = input.id === undefined ? null : readProject(input.id);
+  const setsBudget = input.budgetCents !== undefined && input.budgetCents !== (stored?.budgetCents ?? null);
+  const setsRate = input.rateCents !== undefined && input.rateCents !== (stored?.rateCents ?? null);
+
+  if (setsBudget || setsRate) {
+    authorize(WorkTasksAction.Bill);
+  }
+
+  if (stored === null || stored.clientId !== input.clientId) {
+    checkClientOffered(checkedId(input.clientId, "A project's client"));
+  }
+
+  const saved = recordProject(input);
+
+  return allowed(WorkTasksAction.Bill) ? saved : projectWithoutMoney(saved);
+}
