@@ -30,6 +30,7 @@ import {
   taskStatusName,
   taskStatusVariant,
 } from "../../models";
+import { markChanged, reloadWhenStale } from "../../browser";
 import { saveTask } from "../../tasks";
 import { TimeList } from "../../templates/time-list";
 import { logTime } from "../../time";
@@ -59,6 +60,9 @@ interface SaveState {
   said: string;
   failed: boolean;
   saving: boolean;
+
+  /** What is wrong with the typed hourly rate, shown under its field. */
+  rateError: string;
 }
 
 /** The time being logged. */
@@ -111,11 +115,15 @@ function fail(save: SaveState, message: string): void {
 function onSave(data: TaskData, form: TaskForm, save: SaveState): void {
   let rateCents: number | null | undefined = undefined;
 
+  save.rateError = "";
+
   if (data.canBill) {
     rateCents = form.rate.trim() === "" ? null : parseDollars(form.rate);
 
     if (rateCents === null && form.rate.trim() !== "") {
-      fail(save, "A rate is an amount of dollars an hour, such as 150.");
+      save.rateError = "A rate is an amount of dollars an hour, such as 150.";
+      save.said = "";
+      save.failed = false;
 
       return;
     }
@@ -142,6 +150,7 @@ function onSave(data: TaskData, form: TaskForm, save: SaveState): void {
     Object.assign(data.task, saved, { projectName: project ? project.name : null });
     save.said = "Saved.";
     save.failed = false;
+    markChanged();
   } catch (err) {
     fail(save, (err as Error).message);
   }
@@ -185,12 +194,17 @@ function onLog(data: TaskData, log: LogForm): void {
     data.task.minutes += saved.minutes;
     log.hours = "";
     log.note = "";
+    markChanged();
   } catch (err) {
     log.error = (err as Error).message;
   }
 
   log.saving = false;
 }
+
+/* The id of the task's time. A page of it is asked for with this id as the
+   address's fragment, so the browser keeps the time in view. */
+const TIME_ID = "work-tasks-time-list";
 
 function timeTitle(task: TaskWithTotals): string {
   return `Time · ${formatHours(task.minutes)}`;
@@ -213,6 +227,7 @@ export function taskUrl(path: string, taskId: string, page: number = 1): string 
     said: "",
     failed: false,
     saving: false,
+    rateError: "",
   },
   private log: LogForm = {
     workedOn: data.today,
@@ -223,7 +238,7 @@ export function taskUrl(path: string, taskId: string, page: number = 1): string 
     saving: false,
   },
 )>
-  <div class="work-tasks-task stack is-lg">
+  <div class="work-tasks-task stack is-lg" oninsert={() => reloadWhenStale()}>
     <PageHeader title={data.task.title} backHref={`${data.path}/tasks`} backText="Tasks">
       <Badge slot="badge" variant={taskStatusVariant(data.task.status)}>{taskStatusName(data.task.status)}</Badge>
 
@@ -279,6 +294,7 @@ export function taskUrl(path: string, taskId: string, page: number = 1): string 
                 e:if={data.canBill}
                 label="Hourly rate"
                 description="Leave empty to use the project's or the client's rate."
+                error={save.rateError}
                 disabled={!data.canManage}
               >
                 <Input name="rate" value={form.rate} placeholder="150" inputmode="decimal" />
@@ -302,11 +318,12 @@ export function taskUrl(path: string, taskId: string, page: number = 1): string 
       </Card>
 
       <TableFrame
+        id={TIME_ID}
         title={timeTitle(data.task)}
         page={data.page}
         pageSize={data.pageSize}
         total={data.entryTotal}
-        href={(page: number) => taskUrl(data.path, data.task.id, page)}
+        href={(page: number) => `${taskUrl(data.path, data.task.id, page)}#${TIME_ID}`}
         emptyTitle="No time is logged on this task yet."
       >
         <form
@@ -316,15 +333,15 @@ export function taskUrl(path: string, taskId: string, page: number = 1): string 
           onsubmit={() => onLog(data, log)}
         >
           <Toolbar role="group" label="Log time">
-            <Field label="Day" class="work-tasks-task-log-day" reserveError={false}>
+            <Field label="Day" class="work-tasks-task-log-day">
               <Input type="date" name="workedOn" value={log.workedOn} required />
             </Field>
 
-            <Field label="Hours" class="work-tasks-task-log-hours" reserveError={false}>
+            <Field label="Hours" class="work-tasks-task-log-hours">
               <Input name="hours" value={log.hours} placeholder="1.5" inputmode="decimal" required />
             </Field>
 
-            <Field label="Note" class="work-tasks-task-log-note" reserveError={false}>
+            <Field label="Note" class="work-tasks-task-log-note">
               <Input name="note" value={log.note} placeholder="What was done" />
             </Field>
 

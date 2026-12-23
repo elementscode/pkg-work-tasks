@@ -50,6 +50,14 @@
     min-height: var(--control-height);
   }
 
+  /* Each field holds a line under its control for its message. The
+     checkbox and the button stand on the controls' line, over that held
+     line, so a message moves neither of them nor a field. */
+  .work-tasks-task-log .work-tasks-task-log-billable,
+  .work-tasks-task-log .toolbar-end {
+    margin-block-end: calc(var(--leading-snug) * var(--text-caption) + var(--space-2));
+  }
+
   @media (max-width: 60rem) {
     .work-tasks-task-panels {
       grid-template-columns: minmax(0, 1fr);
