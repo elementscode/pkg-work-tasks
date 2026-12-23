@@ -12,7 +12,7 @@ hook.
 
 ## Integration
 
-The examples are copied from the reference app `apps/services`, which also
+The examples are copied from the scaffold `apps/services`, which also
 installs `@elements/auth`, `@elements/work-clients` and
 `@elements/accounting-invoices`. The hooks below read all three.
 
@@ -22,7 +22,7 @@ installs `@elements/auth`, `@elements/work-clients` and
 elements install @elements/work-tasks
 ```
 
-### Config
+### Config Keys
 
 The package reads one section of the app's `config.jsoc`. Every key has a
 default and works in development and in production as written here. No key
@@ -69,7 +69,7 @@ workTasks.configure(config.workTasks, {
 
 The package has six pages. Each is a page of the app, which holds `<html>`
 and the app's layout. This is the tasks page of `apps/services`. `shellFor`,
-`Shell`, `SiteLayout` and the favicon are files of that app. The other five
+`Shell`, `SiteLayout` and the favicon are files of that scaffold. The other five
 are written the same way, with the folder, tag and data type from the table
 under "Pages".
 
