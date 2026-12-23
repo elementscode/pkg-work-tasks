@@ -43,7 +43,7 @@ export function request(params: Record<string, string> = {}, query: Record<strin
  */
 export function setUp(fns: WorkTasksHooks = {}, opts: WorkTasksOptions = {}): void {
   configure(opts, {
-    authorize: () => {},
+    authorize: () => true,
     currentUserId: () => ADA.id,
     clients: () => [HARBOR, NORTHWIND],
     users: () => [ADA, BEN],
@@ -58,6 +58,8 @@ export function allowOnly(actions: WorkTasksAction[], fns: WorkTasksHooks = {}):
       if (!actions.includes(action)) {
         throw new ForbiddenError(`refused ${WorkTasksAction[action]}`);
       }
+
+      return true;
     },
     ...fns,
   });

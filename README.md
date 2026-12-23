@@ -70,7 +70,7 @@ configure(opts?: WorkTasksOptions, hooks?: WorkTasksHooks): void
 
 | Hook | Type | What the app supplies |
 |---|---|---|
-| `authorize` | `(action: WorkTasksAction) => unknown` | Throws to refuse the action for the current session. With no hook, every page and every `@rpc` function throws `ForbiddenError`. |
+| `authorize` | `(action: WorkTasksAction) => boolean \| Promise<boolean>` | Must return `true` to allow the action for the current session. For any other answer (`false`, nothing, or no hook) every page and every `@rpc` function throws `ForbiddenError`. The hook may also throw to refuse, such as an `AuthError` that sends a signed-out person to sign in, and the package throws that error on unchanged. A page shows rates, budgets and amounts only when the hook returns `true` for `Bill`. |
 | `currentUserId` | `() => string \| null \| Promise<string \| null>` | The id of the person who is signed in. `logTime` logs time for that person, and the time page shows that person's week. |
 | `clients` | `() => ClientOption[] \| Promise<ClientOption[]>` | Every client that can be given work: `{ id, name, defaultRateCents }`. With no hook the pages show the first 8 characters of a client's id and the default rate is 0. |
 | `users` | `() => UserOption[] \| Promise<UserOption[]>` | The people a task can be assigned to: `{ id, name }`. |
@@ -78,7 +78,8 @@ configure(opts?: WorkTasksOptions, hooks?: WorkTasksHooks): void
 
 A hook may be async, as a function that reads the app's database is. The
 package awaits every hook before it uses the result, so an `authorize` hook
-that rejects stops the call before anything is read or written.
+that rejects, or that answers anything but `true`, stops the call before
+anything is read or written.
 
 `createInvoiceFor` calls `createInvoice` inside the package's `db.tx()`. A
 throw in the hook rolls back the invoice and the billed marks together. Write
@@ -199,39 +200,30 @@ workTasks: {
 
 ```ts
 // setup/packages.ts
-import { ForbiddenError, session } from "@elements/app";
+import { session } from "@elements/app";
 import * as workTasks from "@elements/work-tasks";
 import { WorkTasksAction } from "@elements/work-tasks";
 import config from "#config";
 import { createInvoiceFromTime, listActiveClients, listPeople, roleOf } from "#app/shared/services/work";
 
 workTasks.configure(config.workTasks, {
+  // Returns true to allow the action. Any other answer refuses it.
   authorize: (action) => {
     const role = roleOf(session.userId());
 
     switch (action) {
       case WorkTasksAction.Read:
       case WorkTasksAction.LogTime:
-        return;
+        return true;
 
       case WorkTasksAction.ManageTasks:
       case WorkTasksAction.ManageProjects:
       case WorkTasksAction.ManageTime:
-        if (role === "manager" || role === "owner") {
-          return;
-        }
-
-        break;
+        return role === "manager" || role === "owner";
 
       case WorkTasksAction.Bill:
-        if (role === "owner") {
-          return;
-        }
-
-        break;
+        return role === "owner";
     }
-
-    throw new ForbiddenError("Your role does not allow this.");
   },
 
   currentUserId: () => (session.isLoggedIn() ? session.userId() : null),

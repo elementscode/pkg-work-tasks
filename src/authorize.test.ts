@@ -1,5 +1,5 @@
 import { ForbiddenError, test, assert, equal, throws, db } from "@elements/app";
-import { configure } from "./configure";
+import { allowed, configure } from "./configure";
 import { TaskStatus, UnbilledLine, WorkTasksAction } from "./models";
 import projectLoad from "./pages/project";
 import projectsLoad from "./pages/projects";
@@ -196,6 +196,8 @@ test("authorize", () => {
       createInvoice,
       authorize: () => {
         asked++;
+
+        return true;
       },
     });
 
@@ -217,6 +219,8 @@ test("authorize", () => {
         if (none === 0) {
           throw new ForbiddenError("refused after a query");
         }
+
+        return true;
       },
     });
 
@@ -235,6 +239,8 @@ test("authorize", () => {
           if (action === refused) {
             throw new ForbiddenError(`refused ${WorkTasksAction[action]}`);
           }
+
+          return true;
         },
       });
 
@@ -250,6 +256,72 @@ test("authorize", () => {
 
       equal(counts(), before);
     }
+  });
+
+  test("a hook that returns nothing is refused by every function of every action, and nothing is written", () => {
+    // An app written for the old rule: its hook checks and returns nothing.
+    configure({}, {
+      currentUserId: () => ADA.id,
+      createInvoice,
+      authorize: (() => {}) as unknown as () => boolean,
+    });
+
+    const made = rows();
+    const before = counts();
+
+    for (const action of ACTIONS) {
+      for (const [name, call] of Object.entries(guarded(made)[action])) {
+        const err = throws(call);
+
+        assert(err instanceof ForbiddenError, `${name} threw ${err}`);
+        assert(err.message.includes("returns true"), `${name} says what the hook must return`);
+      }
+    }
+
+    equal(counts(), before);
+  });
+
+  test("an async hook that returns true is allowed", async () => {
+    configure({}, {
+      currentUserId: async () => ADA.id,
+      createInvoice,
+      authorize: async () => true,
+    });
+
+    const calls = allowedCalls(rows());
+
+    for (const action of ACTIONS) {
+      await calls[action]();
+    }
+  });
+
+  test("an async hook that returns false is refused, and false for Bill alone leaves rates out of a page", async () => {
+    configure({}, {
+      currentUserId: async () => ADA.id,
+      createInvoice,
+      authorize: async () => false,
+    });
+
+    const made = rows();
+    const before = counts();
+
+    for (const action of ACTIONS) {
+      for (const [name, call] of Object.entries(guarded(made)[action])) {
+        const err = throws(call);
+
+        assert(err instanceof ForbiddenError, `${name} threw ${err}`);
+      }
+    }
+
+    equal(counts(), before);
+
+    configure({}, {
+      currentUserId: async () => ADA.id,
+      authorize: async (action) => action !== WorkTasksAction.Bill,
+    });
+
+    equal(allowed(WorkTasksAction.Bill), false);
+    equal(allowed(WorkTasksAction.Read), true);
   });
 
   test("the functions an app calls from its own code ask no hook", () => {

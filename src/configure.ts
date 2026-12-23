@@ -25,13 +25,15 @@ export interface WorkTasksOptions {
  */
 export interface WorkTasksHooks {
   /**
-   * Decides whether the current session may take an action. It throws to
-   * refuse. Every page's load function and every `@rpc` function calls it
-   * first with the action it performs. With no `authorize` passed, they
-   * refuse. It may return a promise, which is awaited before anything is
-   * read or written.
+   * Decides whether the current session may take an action. It returns
+   * true to allow it. Any other answer refuses: false, nothing, or no
+   * `authorize` passed. It may also throw to refuse, such as an AuthError
+   * that sends a signed-out person to sign in, and that error is thrown on
+   * unchanged. Every page's load function and every `@rpc` function calls
+   * it first with the action it performs. It may return a promise, which is
+   * awaited before anything is read or written.
    */
-  authorize?: (action: WorkTasksAction) => unknown;
+  authorize?: (action: WorkTasksAction) => boolean | Promise<boolean>;
 
   /**
    * The id of the current user: who is logging time, and whose week the
@@ -93,25 +95,26 @@ export function workTasksHooks(): WorkTasksHooks {
 }
 
 /**
- * Throws unless the app's `authorize` hook allows the current session to
- * take the action.
+ * Throws unless the app's `authorize` hook returns true for the action.
+ * The package decides: no hook, false, nothing or any other answer is a
+ * ForbiddenError. An error the hook throws is thrown on unchanged.
  *
  * @server
  */
 export function authorize(action: WorkTasksAction): void {
-  if (!hooks.authorize) {
-    throw new ForbiddenError("@elements/work-tasks: pass an authorize function to workTasks.configure() to allow access.");
-  }
-
   // The hook may read the app's database, and then it returns a promise. It
-  // is settled here, so a refusal is thrown before the caller goes on.
-  settle(hooks.authorize(action));
+  // is settled here, so its answer is known before the caller goes on.
+  if (settle(hooks.authorize?.(action)) !== true) {
+    throw new ForbiddenError(
+      "@elements/work-tasks: pass an authorize function that returns true to workTasks.configure() to allow access.",
+    );
+  }
 }
 
 /**
- * Whether the app's `authorize` hook allows the action. A page asks it to
- * decide what to show, such as rates and dollar amounts for the Bill action,
- * after its own action was authorized.
+ * Whether the app's `authorize` hook returns true for the action. A page
+ * asks it to decide what to show, such as rates and dollar amounts for the
+ * Bill action, after its own action was authorized. Only true is yes.
  *
  * @server
  */
