@@ -1,0 +1,20 @@
+@layer templates {
+  /* The three filters side by side. On a narrow screen each takes a line. */
+  .work-tasks-tasks-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-3);
+  }
+
+  .work-tasks-tasks-filter {
+    flex: 0 1 14rem;
+    min-width: 10rem;
+  }
+
+  @media (max-width: 640px) {
+    .work-tasks-tasks-filter {
+      flex-basis: 100%;
+    }
+  }
+}

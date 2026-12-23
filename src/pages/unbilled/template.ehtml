@@ -1,0 +1,221 @@
+import "./style.css";
+import type { UnbilledData, UnbilledRow } from "./index";
+import { redirect } from "@elements/app";
+import { Badge } from "@elements/ui/badge";
+import { Button } from "@elements/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@elements/ui/collapsible";
+import { Empty } from "@elements/ui/empty";
+import { Icon } from "@elements/ui/icon";
+import { Table, TableCell, TableHead } from "@elements/ui/table";
+import {
+  UnbilledLine,
+  clientName,
+  daysBetween,
+  formatCents,
+  formatDate,
+  formatDay,
+  formatHours,
+} from "../../models";
+import { createInvoiceFor } from "../../unbilled";
+
+/* Time that has waited longer than this many days is marked. */
+const OLD_AFTER_DAYS = 30;
+
+/** The client an invoice is being created for, and what the last try said. */
+interface InvoiceState {
+  clientId: string;
+  error: string;
+}
+
+function age(row: UnbilledRow, today: string): number {
+  return Math.max(0, daysBetween(row.oldestOn, today));
+}
+
+function ageText(row: UnbilledRow, today: string): string {
+  const days = age(row, today);
+
+  if (days === 1) {
+    return "1 day";
+  }
+
+  return `${days} days`;
+}
+
+function isOld(row: UnbilledRow, today: string): boolean {
+  return age(row, today) > OLD_AFTER_DAYS;
+}
+
+function entryCount(row: UnbilledRow): string {
+  if (row.entries === 1) {
+    return "1 entry";
+  }
+
+  return `${row.entries} entries`;
+}
+
+function totalMinutes(rows: UnbilledRow[]): number {
+  return rows.reduce((sum, row) => sum + row.minutes, 0);
+}
+
+function totalCents(rows: UnbilledRow[]): number {
+  return rows.reduce((sum, row) => sum + row.amountCents, 0);
+}
+
+function summary(data: UnbilledData): string {
+  if (data.rows.length === 0) {
+    return "Billable time that no invoice has billed yet.";
+  }
+
+  const clients = data.rows.length === 1 ? "1 client" : `${data.rows.length} clients`;
+
+  return `${formatCents(totalCents(data.rows), data.currency)} across ${clients}`;
+}
+
+function lineDays(line: UnbilledLine): string {
+  if (line.fromOn === line.toOn) {
+    return formatDay(line.fromOn);
+  }
+
+  return `${formatDay(line.fromOn)} to ${formatDay(line.toOn)}`;
+}
+
+function toggleLabel(data: UnbilledData, row: UnbilledRow): string {
+  return `Show the lines of ${clientName(data.clients, row.clientId)}`;
+}
+
+/* Creates the invoice and goes to it. The button keeps its loading state
+   until the invoice's page opens. */
+function onCreateInvoice(row: UnbilledRow, state: InvoiceState): void {
+  state.clientId = row.clientId;
+  state.error = "";
+
+  try {
+    redirect(createInvoiceFor(row.clientId));
+  } catch (err) {
+    state.error = (err as Error).message;
+    state.clientId = "";
+  }
+}
+
+/**
+ * The whole content of the unbilled page: each client's billable time that
+ * no invoice has billed, with a button that creates an invoice from it, and
+ * the total. data is what the page's load function returns.
+ */
+<Unbilled (
+  data: UnbilledData,
+  private state: InvoiceState = { clientId: "", error: "" },
+)>
+  <div class="work-tasks-unbilled stack is-xl">
+    <header class="stack is-xs">
+      <p class="eyebrow">Work</p>
+      <h1>Unbilled</h1>
+      <p class="lede">{summary(data)}</p>
+    </header>
+
+    <p e:if={!data.canCreateInvoice} class="work-tasks-unbilled-note">
+      To create invoices from this page, the app passes a createInvoice hook to workTasks.configure().
+    </p>
+
+    <Empty
+      e:if={data.rows.length === 0}
+      variant="outline"
+      class="flex-none"
+      title="Nothing is waiting to be billed."
+      description="Billable time shows here from the day it is logged until an invoice bills it."
+    />
+
+    <div e:else class="work-tasks-unbilled-wrap stack is-sm">
+      <p class="work-tasks-unbilled-error" role="alert">{state.error}</p>
+
+      <ul class="work-tasks-unbilled-list">
+        <li e:for={row of data.rows} class="card work-tasks-unbilled-client" data-client={row.clientId}>
+          <Collapsible>
+            <div class="work-tasks-unbilled-row">
+              <div class="work-tasks-unbilled-toggle">
+                <CollapsibleTrigger>
+                  <Button variant="ghost" size="sm" icon label={toggleLabel(data, row)}>
+                    <Icon name="chevron-down" class="collapsible-chevron" />
+                  </Button>
+                </CollapsibleTrigger>
+              </div>
+
+              <div class="work-tasks-unbilled-name">
+                <a href={`${data.clientPath}/${row.clientId}`}>{clientName(data.clients, row.clientId)}</a>
+                <span class="work-tasks-unbilled-quiet">{entryCount(row)}</span>
+              </div>
+
+              <div class="work-tasks-unbilled-oldest">
+                <span>Oldest {formatDate(row.oldestOn)}</span>
+                <Badge e:if={isOld(row, data.today)} variant="warning">{ageText(row, data.today)}</Badge>
+                <span e:else>{ageText(row, data.today)}</span>
+              </div>
+
+              <div class="work-tasks-unbilled-hours">{formatHours(row.minutes)}</div>
+              <div class="work-tasks-unbilled-amount">{formatCents(row.amountCents, data.currency)}</div>
+
+              <div e:if={data.canCreateInvoice} class="work-tasks-unbilled-action">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={state.clientId === row.clientId}
+                  disabled={state.clientId !== "" && state.clientId !== row.clientId}
+                  focusableWhenDisabled
+                  onclick={() => onCreateInvoice(row, state)}
+                >
+                  Create invoice
+                </Button>
+              </div>
+            </div>
+
+            <CollapsibleContent>
+              <div class="work-tasks-unbilled-lines">
+                <Table label={toggleLabel(data, row)}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <TableHead>Task</TableHead>
+                        <TableHead>Project</TableHead>
+                        <TableHead>Days</TableHead>
+                        <TableHead align="end">Hours</TableHead>
+                        <TableHead align="end">Rate</TableHead>
+                        <TableHead align="end">Amount</TableHead>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr e:for={line of row.lines}>
+                        <TableCell wrap>
+                          <a class="link-action" href={`${data.path}/tasks/${line.taskId}`}>{line.taskTitle}</a>
+                        </TableCell>
+                        <TableCell>
+                          <a e:if={line.projectId !== null} href={`${data.path}/projects/${line.projectId}`}>
+                            {line.projectName}
+                          </a>
+                          <span e:else class="work-tasks-unbilled-quiet">No project</span>
+                        </TableCell>
+                        <TableCell>{lineDays(line)}</TableCell>
+                        <TableCell align="end" class="work-tasks-unbilled-number">{formatHours(line.minutes)}</TableCell>
+                        <TableCell align="end" class="work-tasks-unbilled-number">
+                          {formatCents(line.rateCents, data.currency)}
+                        </TableCell>
+                        <TableCell align="end" class="work-tasks-unbilled-number">
+                          {formatCents(line.amountCents, data.currency)}
+                        </TableCell>
+                      </tr>
+                    </tbody>
+                  </table>
+                </Table>
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
+        </li>
+      </ul>
+
+      <div class="work-tasks-unbilled-total">
+        <div class="work-tasks-unbilled-total-label">Total unbilled</div>
+        <div class="work-tasks-unbilled-hours">{formatHours(totalMinutes(data.rows))}</div>
+        <div class="work-tasks-unbilled-amount">{formatCents(totalCents(data.rows), data.currency)}</div>
+      </div>
+    </div>
+  </div>
+</Unbilled>

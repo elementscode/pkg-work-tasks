@@ -1,0 +1,429 @@
+import "./style.css";
+import type { TimeData, TimeTask } from "./index";
+import { Badge } from "@elements/ui/badge";
+import { Button, ButtonLink } from "@elements/ui/button";
+import { Empty } from "@elements/ui/empty";
+import { Field } from "@elements/ui/field";
+import { Icon } from "@elements/ui/icon";
+import { Input } from "@elements/ui/input";
+import { NativeSelect } from "@elements/ui/native-select";
+import { Progress } from "@elements/ui/progress";
+import { StatCard } from "@elements/ui/stat-card";
+import {
+  ClientOption,
+  TimeEntryRow,
+  addDays,
+  clientName,
+  entryCents,
+  formatCents,
+  formatDate,
+  formatDay,
+  formatHours,
+  hoursText,
+  parseHours,
+} from "../../models";
+import { deleteTimeEntry, logTime, updateTimeEntry } from "../../time";
+
+interface Choice {
+  value: string;
+  label: string;
+  group: string;
+}
+
+/** The time being added in the quick entry row. */
+interface TimeDraft {
+  taskId: string;
+  workedOn: string;
+  hours: string;
+  note: string;
+  saving: boolean;
+}
+
+/** The entry being changed, and what the last write said. id is empty while none is. */
+interface TimeEdit {
+  id: string;
+  hours: string;
+  note: string;
+  error: string;
+}
+
+const DAYS = [0, 1, 2, 3, 4, 5, 6];
+
+function dayOf(weekStartsOn: string, offset: number): string {
+  return addDays(weekStartsOn, offset);
+}
+
+/* The entries of one day, in the order they were written. */
+function entriesOn(entries: TimeEntryRow[], day: string): TimeEntryRow[] {
+  const rows = entries.filter((entry) => entry.workedOn === day);
+
+  rows.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+
+  return rows;
+}
+
+function minutesOf(entries: TimeEntryRow[]): number {
+  return entries.reduce((sum, entry) => sum + entry.minutes, 0);
+}
+
+function billableMinutes(entries: TimeEntryRow[]): number {
+  return minutesOf(entries.filter((entry) => entry.billable));
+}
+
+function billableAmount(entries: TimeEntryRow[], currency: string): string {
+  const cents = entries
+    .filter((entry) => entry.billable)
+    .reduce((sum, entry) => sum + entry.amountCents, 0);
+
+  return formatCents(cents, currency);
+}
+
+function utilization(entries: TimeEntryRow[], targetMinutes: number): string {
+  if (targetMinutes <= 0) {
+    return "0%";
+  }
+
+  return `${Math.round(billableMinutes(entries) / targetMinutes * 100)}%`;
+}
+
+function utilizationNote(entries: TimeEntryRow[], targetMinutes: number): string {
+  return `${formatHours(billableMinutes(entries))} billable of ${formatHours(targetMinutes)}`;
+}
+
+function weekLabel(data: TimeData): string {
+  const range = `${formatDay(data.weekStartsOn)} to ${formatDate(addDays(data.weekStartsOn, 6))}`;
+
+  if (data.userName === "") {
+    return range;
+  }
+
+  return `${data.userName} · ${range}`;
+}
+
+function weekUrl(path: string, day: string): string {
+  return `${path}/time?week=${day}`;
+}
+
+/* The tasks a person can log time on, labeled "Client: Task", their own first. */
+function taskChoices(tasks: TimeTask[], clients: ClientOption[]): Choice[] {
+  return tasks.map((task) => {
+    return {
+      value: task.id,
+      label: `${clientName(clients, task.clientId)}: ${task.title}`,
+      group: task.mine ? "My tasks" : "Every open task",
+    };
+  });
+}
+
+function entryLabel(clients: ClientOption[], entry: TimeEntryRow): string {
+  return `${clientName(clients, entry.clientId)}: ${entry.taskTitle}`;
+}
+
+function editLabel(entry: TimeEntryRow): string {
+  return `Change the time on ${entry.taskTitle}`;
+}
+
+function removeLabel(entry: TimeEntryRow): string {
+  return `Remove the time on ${entry.taskTitle}`;
+}
+
+/* The day the quick entry starts on: today in this week, else the Monday. */
+function firstDay(data: TimeData): string {
+  if (data.today >= data.weekStartsOn && data.today <= addDays(data.weekStartsOn, 6)) {
+    return data.today;
+  }
+
+  return data.weekStartsOn;
+}
+
+/* Logs the typed time and puts it under its day. */
+function onAdd(data: TimeData, draft: TimeDraft, edit: TimeEdit): void {
+  const minutes = parseHours(draft.hours);
+  const task = data.tasks.find((each) => each.id === draft.taskId);
+
+  if (!task) {
+    edit.error = "Choose the task the time is for.";
+
+    return;
+  }
+
+  if (minutes === null) {
+    edit.error = "Hours are a number such as 1.5, up to 24.";
+
+    return;
+  }
+
+  draft.saving = true;
+  edit.error = "";
+
+  try {
+    const saved = logTime({ taskId: task.id, workedOn: draft.workedOn, minutes, note: draft.note });
+
+    data.entries.push({
+      ...saved,
+      taskTitle: task.title,
+      projectId: task.projectId,
+      projectName: task.projectName,
+      clientId: task.clientId,
+      amountCents: entryCents(saved.minutes, saved.rateCents),
+    });
+
+    draft.hours = "";
+    draft.note = "";
+  } catch (err) {
+    edit.error = (err as Error).message;
+  }
+
+  draft.saving = false;
+}
+
+function onEdit(edit: TimeEdit, entry: TimeEntryRow): void {
+  edit.id = entry.id;
+  edit.hours = hoursText(entry.minutes);
+  edit.note = entry.note ?? "";
+  edit.error = "";
+}
+
+function onCancel(edit: TimeEdit): void {
+  edit.id = "";
+  edit.error = "";
+}
+
+/* Saves the hours and the note of the entry being changed. */
+function onSave(entry: TimeEntryRow, edit: TimeEdit): void {
+  const minutes = parseHours(edit.hours);
+
+  if (minutes === null) {
+    edit.error = "Hours are a number such as 1.5, up to 24.";
+
+    return;
+  }
+
+  try {
+    const saved = updateTimeEntry(entry.id, { minutes, note: edit.note });
+
+    entry.minutes = saved.minutes;
+    entry.note = saved.note;
+    entry.amountCents = entryCents(saved.minutes, saved.rateCents);
+    edit.id = "";
+    edit.error = "";
+  } catch (err) {
+    edit.error = (err as Error).message;
+  }
+}
+
+function onRemove(data: TimeData, entry: TimeEntryRow, edit: TimeEdit): void {
+  try {
+    deleteTimeEntry(entry.id);
+
+    const at = data.entries.findIndex((each) => each.id === entry.id);
+
+    if (at !== -1) {
+      data.entries.splice(at, 1);
+    }
+
+    edit.error = "";
+  } catch (err) {
+    edit.error = (err as Error).message;
+  }
+}
+
+/**
+ * The whole content of the time page: one person's week in seven days, its
+ * totals, and a row that logs time. An entry can be changed and removed
+ * until it is billed. data is what the page's load function returns.
+ */
+<Time (
+  data: TimeData,
+  private draft: TimeDraft = {
+    taskId: data.tasks.length > 0 ? data.tasks[0].id : "",
+    workedOn: firstDay(data),
+    hours: "",
+    note: "",
+    saving: false,
+  },
+  private edit: TimeEdit = {
+    id: "",
+    hours: "",
+    note: "",
+    error: "",
+  },
+)>
+  <div class="work-tasks-time stack is-xl">
+    <header class="stack is-xs">
+      <p class="eyebrow">Work</p>
+      <h1>Time</h1>
+      <p class="lede">{weekLabel(data)}</p>
+    </header>
+
+    <nav class="work-tasks-time-nav" aria-label="Weeks">
+      <ButtonLink href={weekUrl(data.path, addDays(data.weekStartsOn, -7))}>
+        <Icon name="chevron-left" />
+        Previous week
+      </ButtonLink>
+      <ButtonLink href={`${data.path}/time`} variant="ghost">This week</ButtonLink>
+      <ButtonLink href={weekUrl(data.path, addDays(data.weekStartsOn, 7))}>
+        Next week
+        <Icon name="chevron-right" />
+      </ButtonLink>
+    </nav>
+
+    <Empty
+      e:if={data.userId === null}
+      variant="outline"
+      class="flex-none"
+      title="Nobody is signed in."
+      description="This page shows the week of the person who is signed in. Sign in to log time."
+    />
+
+    <div e:else class="stack is-xl">
+      <div class="work-tasks-time-stats">
+        <StatCard label="Week total" value={formatHours(minutesOf(data.entries))} />
+
+        <StatCard
+          label="Billable"
+          value={formatHours(billableMinutes(data.entries))}
+          note={data.canBill ? billableAmount(data.entries, data.currency) : ""}
+        />
+
+        <StatCard
+          label="Utilization"
+          value={utilization(data.entries, data.weekTargetMinutes)}
+          note={utilizationNote(data.entries, data.weekTargetMinutes)}
+        >
+          <Progress
+            value={billableMinutes(data.entries)}
+            max={data.weekTargetMinutes}
+            size="sm"
+            aria-label="Billable time against the week's target"
+            getValueLabel={() => utilizationNote(data.entries, data.weekTargetMinutes)}
+          />
+        </StatCard>
+      </div>
+
+      <div class="stack is-xs">
+        <form
+          e:if={data.canLogTime}
+          class="work-tasks-time-add"
+          onsubmit={() => onAdd(data, draft, edit)}
+        >
+          <Field label="Task" class="work-tasks-time-add-task" reserveError={false}>
+            <NativeSelect
+              name="taskId"
+              value={draft.taskId}
+              options={taskChoices(data.tasks, data.clients)}
+              placeholder="Choose a task"
+              required
+              block
+            />
+          </Field>
+
+          <Field label="Day" class="work-tasks-time-add-day" reserveError={false}>
+            <Input
+              type="date"
+              name="workedOn"
+              value={draft.workedOn}
+              min={data.weekStartsOn}
+              max={addDays(data.weekStartsOn, 6)}
+              required
+            />
+          </Field>
+
+          <Field label="Hours" class="work-tasks-time-add-hours" reserveError={false}>
+            <Input name="hours" value={draft.hours} placeholder="1.5" inputmode="decimal" required />
+          </Field>
+
+          <Field label="Note" class="work-tasks-time-add-note" reserveError={false}>
+            <Input name="note" value={draft.note} placeholder="What was done" />
+          </Field>
+
+          <Button type="submit" variant="primary" loading={draft.saving}>Add</Button>
+        </form>
+
+        <p class="work-tasks-time-error" role="alert">{edit.error}</p>
+      </div>
+
+      <div class="work-tasks-time-week">
+        <div class="work-tasks-time-days">
+          <section
+            e:for={offset of DAYS}
+            class={["work-tasks-time-day", dayOf(data.weekStartsOn, offset) === data.today && "is-today"]}
+            data-day={dayOf(data.weekStartsOn, offset)}
+          >
+            <div class="work-tasks-time-day-head">
+              <h2>{formatDay(dayOf(data.weekStartsOn, offset))}</h2>
+              <span class="work-tasks-time-day-total">
+                {formatHours(minutesOf(entriesOn(data.entries, dayOf(data.weekStartsOn, offset))))}
+              </span>
+            </div>
+
+            <ul class="work-tasks-time-entries">
+              <li
+                e:for={entry of entriesOn(data.entries, dayOf(data.weekStartsOn, offset))}
+                class="card work-tasks-time-entry"
+              >
+                <form
+                  e:if={edit.id === entry.id}
+                  class="work-tasks-time-entry-edit"
+                  onsubmit={() => onSave(entry, edit)}
+                >
+                  <span class="work-tasks-time-entry-task">{entryLabel(data.clients, entry)}</span>
+                  <Input name="hours" size="sm" value={edit.hours} aria-label="Hours" inputmode="decimal" autoFocus />
+                  <Input name="note" size="sm" value={edit.note} aria-label="Note" placeholder="Note" />
+
+                  <div class="work-tasks-time-entry-actions">
+                    <Button type="submit" variant="primary" size="sm">Save</Button>
+                    <Button variant="ghost" size="sm" onclick={() => onCancel(edit)}>Cancel</Button>
+                  </div>
+                </form>
+
+                <div e:else class="stack is-xs">
+                  <a class="work-tasks-time-entry-task link-action" href={`${data.path}/tasks/${entry.taskId}`}>
+                    {entryLabel(data.clients, entry)}
+                  </a>
+                  <p e:if={entry.note !== null} class="work-tasks-time-entry-note">{entry.note}</p>
+
+                  <div class="work-tasks-time-entry-foot">
+                    <span class="work-tasks-time-entry-hours">{formatHours(entry.minutes)}</span>
+                    <span e:if={!entry.billable} class="work-tasks-time-entry-quiet">Not billable</span>
+
+                    <div class="work-tasks-time-entry-actions">
+                      <Badge e:if={entry.invoiceLineId !== null} variant="success">Billed</Badge>
+
+                      <Button
+                        e:if={entry.invoiceLineId === null && data.canLogTime}
+                        variant="ghost"
+                        size="sm"
+                        icon
+                        label={editLabel(entry)}
+                        onclick={() => onEdit(edit, entry)}
+                      >
+                        <Icon name="pencil" />
+                      </Button>
+
+                      <Button
+                        e:if={entry.invoiceLineId === null && data.canLogTime}
+                        variant="ghost"
+                        size="sm"
+                        icon
+                        label={removeLabel(entry)}
+                        onclick={() => onRemove(data, entry, edit)}
+                      >
+                        <Icon name="trash" />
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              </li>
+            </ul>
+
+            <p
+              e:if={entriesOn(data.entries, dayOf(data.weekStartsOn, offset)).length === 0}
+              class="work-tasks-time-none"
+            >No time</p>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+</Time>

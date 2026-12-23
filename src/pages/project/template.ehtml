@@ -1,0 +1,225 @@
+import "./style.css";
+import type { ProjectData } from "./index";
+import { Badge } from "@elements/ui/badge";
+import { NativeSelect } from "@elements/ui/native-select";
+import { Progress } from "@elements/ui/progress";
+import { StatCard } from "@elements/ui/stat-card";
+import {
+  PROJECT_STATUSES,
+  ProjectStatus,
+  ProjectWithTotals,
+  clientName,
+  formatCents,
+  formatDate,
+  formatHours,
+  projectStatusName,
+} from "../../models";
+import { saveProject } from "../../projects";
+import { TaskBoard } from "../../templates/task-board";
+import { TimeList } from "../../templates/time-list";
+
+interface Choice {
+  value: string;
+  label: string;
+}
+
+/** What the last change of status said. */
+interface StatusState {
+  error: string;
+}
+
+const STATUS_CHOICES: Choice[] = PROJECT_STATUSES.map((status) => {
+  return { value: status, label: projectStatusName(status) };
+});
+
+function statusVariant(status: ProjectStatus): "success" | "warning" | "neutral" {
+  if (status === ProjectStatus.Active) {
+    return "success";
+  }
+
+  if (status === ProjectStatus.OnHold) {
+    return "warning";
+  }
+
+  return "neutral";
+}
+
+function statusValue(project: ProjectWithTotals): string {
+  return project.status;
+}
+
+/* Sets the status a person chose. A refused change puts the select back. */
+function onStatusChange(event: Event, project: ProjectWithTotals, state: StatusState): void {
+  const select = event.target as HTMLSelectElement;
+
+  try {
+    const saved = saveProject({
+      id: project.id,
+      clientId: project.clientId,
+      name: project.name,
+      status: select.value as ProjectStatus,
+    });
+
+    project.status = saved.status;
+    state.error = "";
+  } catch (err) {
+    select.value = project.status;
+    state.error = (err as Error).message;
+  }
+}
+
+/* The days the project runs, when it has any. */
+function days(project: ProjectWithTotals): string {
+  if (project.startsOn !== null && project.endsOn !== null) {
+    return `${formatDate(project.startsOn)} to ${formatDate(project.endsOn)}`;
+  }
+
+  if (project.startsOn !== null) {
+    return `Starts ${formatDate(project.startsOn)}`;
+  }
+
+  if (project.endsOn !== null) {
+    return `Ends ${formatDate(project.endsOn)}`;
+  }
+
+  return "";
+}
+
+function billableNote(project: ProjectWithTotals): string {
+  return `${formatHours(project.billableMinutes)} billable`;
+}
+
+function rateNote(project: ProjectWithTotals, currency: string): string {
+  if (project.rateCents === null) {
+    return "At the client's rate";
+  }
+
+  return `At ${formatCents(project.rateCents, currency)} an hour`;
+}
+
+function budgetUsed(project: ProjectWithTotals): string {
+  if (project.budgetCents === null) {
+    return "No budget";
+  }
+
+  return `${Math.round(project.amountCents / project.budgetCents * 100)}%`;
+}
+
+function budgetNote(project: ProjectWithTotals, currency: string): string {
+  if (project.budgetCents === null) {
+    return "";
+  }
+
+  const used = formatCents(project.amountCents, currency, true);
+  const budget = formatCents(project.budgetCents, currency, true);
+
+  return `${used} of ${budget}`;
+}
+
+function isOver(project: ProjectWithTotals): boolean {
+  return project.budgetCents !== null && project.amountCents > project.budgetCents;
+}
+
+function taskSummary(project: ProjectWithTotals): string {
+  return `${project.openTaskCount} open of ${project.taskCount}`;
+}
+
+/**
+ * The whole content of the page of one project: its client and status, its
+ * hours and budget, its tasks on a board and its latest time. data is what
+ * the page's load function returns.
+ */
+<Project (
+  data: ProjectData,
+  private state: StatusState = { error: "" },
+)>
+  <div class="work-tasks-project stack is-xl">
+    <header class="stack is-xs">
+      <p class="eyebrow"><a href={`${data.path}/projects`}>Projects</a></p>
+
+      <div class="work-tasks-project-head">
+        <h1>{data.project.name}</h1>
+        <Badge variant={statusVariant(data.project.status)}>{projectStatusName(data.project.status)}</Badge>
+
+        <div e:if={data.canManageProject} class="work-tasks-project-status">
+          <NativeSelect
+            name="status"
+            size="sm"
+            value={statusValue(data.project)}
+            options={STATUS_CHOICES}
+            aria-label="Project status"
+            onchange={(event: Event) => onStatusChange(event, data.project, state)}
+          />
+        </div>
+      </div>
+
+      <p class="lede">
+        <a href={`${data.clientPath}/${data.project.clientId}`}>{clientName(data.clients, data.project.clientId)}</a>
+        <span e:if={days(data.project) !== ""}> · {days(data.project)}</span>
+      </p>
+
+      <p class="work-tasks-project-error" role="alert">{state.error}</p>
+    </header>
+
+    <div class="work-tasks-project-stats">
+      <StatCard label="Hours" value={formatHours(data.project.minutes)} note={billableNote(data.project)} />
+
+      <StatCard label="Tasks" value={String(data.project.taskCount)} note={taskSummary(data.project)} />
+
+      <StatCard
+        e:if={data.canBill}
+        label="Billable amount"
+        value={formatCents(data.project.amountCents, data.currency)}
+        note={rateNote(data.project, data.currency)}
+      />
+
+      <StatCard
+        e:if={data.canBill}
+        label="Budget used"
+        value={budgetUsed(data.project)}
+        note={budgetNote(data.project, data.currency)}
+        class={isOver(data.project) ? "work-tasks-project-over" : ""}
+      >
+        <Progress
+          e:if={data.project.budgetCents !== null}
+          value={data.project.amountCents}
+          max={data.project.budgetCents ?? 1}
+          size="sm"
+          aria-label="Budget used"
+          getValueLabel={() => budgetNote(data.project, data.currency)}
+        />
+      </StatCard>
+    </div>
+
+    <section class="stack is-md">
+      <h2>Tasks</h2>
+
+      <TaskBoard
+        tasks={data.tasks}
+        clients={data.clients}
+        users={data.users}
+        projects={data.projects}
+        path={data.path}
+        today={data.today}
+        canManage={data.canManageTasks}
+        clientId={data.project.clientId}
+        projectId={data.project.id}
+      />
+    </section>
+
+    <section class="stack is-md">
+      <h2>Recent time</h2>
+
+      <TimeList
+        entries={data.entries}
+        users={data.users}
+        path={data.path}
+        currency={data.currency}
+        canBill={data.canBill}
+        showTask
+        label="Recent time on this project"
+        empty="No time is logged on this project yet."
+      />
+    </section>
+  </div>
+</Project>

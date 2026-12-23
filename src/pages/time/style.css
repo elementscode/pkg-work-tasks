@@ -1,0 +1,179 @@
+@layer templates {
+  .work-tasks-time-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .work-tasks-time-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+    gap: var(--space-4);
+  }
+
+  /* The quick entry: its fields on one line, the note taking what is left. */
+  .work-tasks-time-add {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-3);
+  }
+
+  .work-tasks-time-add-task {
+    flex: 2 1 16rem;
+    min-width: 0;
+  }
+
+  .work-tasks-time-add-day {
+    flex: 0 1 10rem;
+  }
+
+  .work-tasks-time-add-hours {
+    flex: 0 1 6rem;
+  }
+
+  .work-tasks-time-add-note {
+    flex: 1 1 12rem;
+    min-width: 0;
+  }
+
+  /* The line a refused write is explained on. It keeps its height while empty. */
+  .work-tasks-time-error {
+    min-height: calc(var(--text-sm) * var(--leading-body));
+    margin: 0;
+    color: var(--danger-ink);
+    font-size: var(--text-sm);
+  }
+
+  /* The week is sized by the space it is given, not by the window, so it
+     also fits beside an app's sidebar. */
+  .work-tasks-time-week {
+    container-type: inline-size;
+  }
+
+  /* One day under the other on a phone. */
+  .work-tasks-time-days {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+    align-items: start;
+  }
+
+  @container (min-width: 36rem) {
+    .work-tasks-time-days {
+      grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+    }
+  }
+
+  /* Seven day columns where there is room for them. */
+  @container (min-width: 60rem) {
+    .work-tasks-time-days {
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+    }
+  }
+
+  .work-tasks-time-day {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+    padding: var(--space-2);
+    border: 1px solid var(--rule-soft);
+    border-radius: var(--radius-lg);
+    background: var(--bg-soft);
+  }
+
+  .work-tasks-time-day.is-today {
+    border-color: var(--rule-strong);
+  }
+
+  .work-tasks-time-day-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-1);
+  }
+
+  .work-tasks-time-day-head h2 {
+    margin: 0;
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+  }
+
+  .work-tasks-time-day-total {
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  .work-tasks-time-entries {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .work-tasks-time-none {
+    margin: 0;
+    padding: var(--space-1);
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+  }
+
+  .work-tasks-time-entry {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+    padding: var(--space-2);
+    font-size: var(--text-sm);
+  }
+
+  .work-tasks-time-entry-task {
+    font-weight: var(--weight-medium);
+    overflow-wrap: anywhere;
+  }
+
+  .work-tasks-time-entry-note {
+    margin: 0;
+    color: var(--ink-soft);
+    overflow-wrap: anywhere;
+  }
+
+  .work-tasks-time-entry-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .work-tasks-time-entry-hours {
+    font-variant-numeric: tabular-nums lining-nums;
+    font-weight: var(--weight-medium);
+  }
+
+  .work-tasks-time-entry-quiet {
+    color: var(--ink-soft);
+  }
+
+  /* Where the edit and remove buttons sit, or the Billed badge in their
+     place. It has the height of a button either way, so a billed entry is
+     as tall as one that can be changed. */
+  .work-tasks-time-entry-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: var(--control-height-sm);
+    margin-inline-start: auto;
+  }
+
+  .work-tasks-time-entry-edit {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+}

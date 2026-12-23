@@ -288,11 +288,12 @@ export interface UnbilledTotals {
   clients: number;
 }
 
-/** The project a select offers: its id, client and name. */
+/** The project a select offers: its id, client, name and status. */
 export interface ProjectOption {
   id: string;
   clientId: string;
   name: string;
+  status: ProjectStatus;
 }
 
 /**
@@ -306,6 +307,11 @@ export function entryCents(minutes: number, rateCents: number): number {
 /** Minutes as hours with at most two decimals: 450 is "7.5 h". */
 export function formatHours(minutes: number): string {
   return `${Number((minutes / 60).toFixed(2))} h`;
+}
+
+/** Minutes as the hours a field shows: 90 is "1.5". parseHours reads it back to the same minutes. */
+export function hoursText(minutes: number): string {
+  return String(Number((minutes / 60).toFixed(2)));
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;

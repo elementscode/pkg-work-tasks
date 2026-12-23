@@ -65,6 +65,19 @@ test("time", () => {
     equal(logTime({ taskId: home.id, workedOn: "2026-12-22", minutes: 60, rateCents: 9900 }).rateCents, 9900);
   });
 
+  test("the rate of an async clients hook is the one an entry captures", () => {
+    setUp({
+      currentUserId: async () => ADA.id,
+      clients: async () => [{ ...HARBOR, defaultRateCents: 17700 }],
+    });
+
+    const entry = logTime({ taskId: task().id, workedOn: "2026-12-21", minutes: 60 });
+
+    equal(entry.userId, ADA.id);
+    equal(entry.rateCents, 17700);
+    equal(listTimeEntries()[0].amountCents, 17700);
+  });
+
   test("logTime refuses time that is not a day's worth of minutes on a task", () => {
     setUp();
 

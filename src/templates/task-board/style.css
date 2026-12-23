@@ -1,0 +1,137 @@
+@layer templates {
+  /* The quick add: its fields side by side with the button on their line.
+     On a narrow screen each field takes a line of its own. */
+  .work-tasks-board-add {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-3);
+  }
+
+  .work-tasks-board-add-title {
+    flex: 2 1 16rem;
+    min-width: 0;
+  }
+
+  .work-tasks-board-add-field {
+    flex: 1 1 10rem;
+    min-width: 0;
+  }
+
+  /* The line a refused write is explained on. It keeps its height while
+     empty, so a message never moves the board. */
+  .work-tasks-board-error {
+    min-height: calc(var(--text-sm) * var(--leading-body));
+    margin: 0;
+    color: var(--danger-ink);
+    font-size: var(--text-sm);
+  }
+
+  /* The board is sized by the space it is given, not by the window, so it
+     also fits beside an app's sidebar. */
+  .work-tasks-board-wrap {
+    container-type: inline-size;
+  }
+
+  /* Three columns, one per status. */
+  .work-tasks-board {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-4);
+    align-items: start;
+  }
+
+  .work-tasks-board-column {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+    padding: var(--space-3);
+    border: 1px solid var(--rule-soft);
+    border-radius: var(--radius-lg);
+    background: var(--bg-soft);
+  }
+
+  .work-tasks-board-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding-inline: var(--space-1);
+  }
+
+  .work-tasks-board-head h2 {
+    margin: 0;
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+  }
+
+  .work-tasks-board-cards {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .work-tasks-board-empty {
+    margin: 0;
+    padding: var(--space-3) var(--space-1);
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+  }
+
+  .work-tasks-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+    padding: var(--space-3);
+  }
+
+  .work-tasks-card-title {
+    font-weight: var(--weight-medium);
+    overflow-wrap: anywhere;
+  }
+
+  .work-tasks-card-meta {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+    overflow-wrap: anywhere;
+  }
+
+  /* Who, when and how long on the left, and the status control at the end
+     of the line, where it stays whatever the rest holds. */
+  .work-tasks-card-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--control-height-sm, 2rem);
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+  }
+
+  .work-tasks-card-hours {
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  .work-tasks-card-due.is-late {
+    color: var(--danger-ink);
+    font-weight: var(--weight-medium);
+  }
+
+  .work-tasks-card-status {
+    margin-inline-start: auto;
+  }
+
+  /* In a narrow space, such as a phone, the board is one list per status,
+     one under the other. */
+  @container (max-width: 44rem) {
+    .work-tasks-board {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}

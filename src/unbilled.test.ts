@@ -171,7 +171,10 @@ test("unbilled", () => {
     setUp({
       createInvoice: (clientId, lines) => {
         given.push({ clientId, lines });
-        lines.forEach((line, index) => markBilled(line.entryIds, index === 0 ? LINE_ONE : LINE_TWO));
+
+        for (const line of lines) {
+          markBilled(line.entryIds, LINE_ONE);
+        }
 
         return "/invoices/INV-0007";
       },
@@ -200,6 +203,29 @@ test("unbilled", () => {
 
     invalid(() => createInvoiceFor(HARBOR.id), "The client has no billing address.");
     equal(listTimeEntries().filter((each) => each.invoiceLineId !== null), []);
+  });
+
+  test("an async createInvoice hook is awaited: its url is returned, and its rejection rolls back", () => {
+    setUp({
+      createInvoice: async (clientId, lines) => {
+        for (const line of lines) {
+          markBilled(line.entryIds, LINE_ONE);
+        }
+
+        if (clientId === HARBOR.id) {
+          throw new ValidationError("The client has no billing address.");
+        }
+
+        return "/invoices/INV-0009";
+      },
+    });
+
+    work();
+
+    equal(createInvoiceFor(NORTHWIND.id), "/invoices/INV-0009");
+    invalid(() => createInvoiceFor(HARBOR.id), "The client has no billing address.");
+    equal(unbilledByClient().map((each) => each.clientId), [HARBOR.id]);
+    equal(listTimeEntries({ clientId: HARBOR.id }).filter((each) => each.invoiceLineId !== null), []);
   });
 
   test("a createInvoice hook that leaves time unbilled is refused, and nothing is written", () => {

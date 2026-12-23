@@ -9,6 +9,7 @@ import {
   entryCents,
   formatCents,
   formatHours,
+  hoursText,
   initials,
   isDay,
   isPastDue,
@@ -72,6 +73,11 @@ test("models", () => {
     equal(parseHours("-1"), null);
     equal(parseHours("two"), null);
     equal(parseHours(""), null);
+    equal(hoursText(90), "1.5");
+
+    for (const minutes of [1, 7, 50, 61, 1439, 1440]) {
+      equal(parseHours(hoursText(minutes)), minutes);
+    }
   });
 
   test("parseDollars and dollarsText go between a field and whole cents", () => {

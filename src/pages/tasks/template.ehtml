@@ -1,0 +1,156 @@
+import "./style.css";
+import type { TasksData, TasksFilter } from "./index";
+import { redirect } from "@elements/app";
+import { ButtonLink } from "@elements/ui/button";
+import { Field } from "@elements/ui/field";
+import { NativeSelect } from "@elements/ui/native-select";
+import { ClientOption, ProjectOption, TaskStatus, TaskWithTotals, UserOption } from "../../models";
+import { TaskBoard } from "../../templates/task-board";
+
+interface Choice {
+  value: string;
+  label: string;
+}
+
+function clientChoices(clients: ClientOption[]): Choice[] {
+  return [{ value: "", label: "Every client" }].concat(
+    clients.map((client) => ({ value: client.id, label: client.name })),
+  );
+}
+
+/* The projects of the chosen client, or every project with no client chosen. */
+function projectChoices(projects: ProjectOption[], clientId: string): Choice[] {
+  const offered = projects.filter((project) => clientId === "" || project.clientId === clientId);
+
+  return [{ value: "", label: "Every project" }].concat(
+    offered.map((project) => ({ value: project.id, label: project.name })),
+  );
+}
+
+function assigneeChoices(users: UserOption[], currentUserId: string | null): Choice[] {
+  const first = [{ value: "", label: "Anyone" }];
+
+  if (currentUserId !== null) {
+    first.push({ value: "me", label: "Me" });
+  }
+
+  return first.concat(users.map((user) => ({ value: user.id, label: user.name })));
+}
+
+/** The address of the board with a filter, which a link can open. */
+export function boardUrl(path: string, filter: TasksFilter): string {
+  const query: string[] = [];
+
+  if (filter.client !== "") {
+    query.push(`client=${encodeURIComponent(filter.client)}`);
+  }
+
+  if (filter.project !== "") {
+    query.push(`project=${encodeURIComponent(filter.project)}`);
+  }
+
+  if (filter.assignee !== "") {
+    query.push(`assignee=${encodeURIComponent(filter.assignee)}`);
+  }
+
+  if (query.length === 0) {
+    return `${path}/tasks`;
+  }
+
+  return `${path}/tasks?${query.join("&")}`;
+}
+
+function isFiltered(filter: TasksFilter): boolean {
+  return filter.client !== "" || filter.project !== "" || filter.assignee !== "";
+}
+
+/* Opens the board with the chosen filters in its address. */
+function onFilterChange(path: string, filter: TasksFilter): void {
+  redirect(boardUrl(path, filter));
+}
+
+/* A project belongs to one client, so a new client clears the project. */
+function onClientChange(path: string, filter: TasksFilter): void {
+  filter.project = "";
+  onFilterChange(path, filter);
+}
+
+function openCount(tasks: TaskWithTotals[]): string {
+  const open = tasks.filter((task) => task.status !== TaskStatus.Done).length;
+
+  if (open === 1) {
+    return "1 open task";
+  }
+
+  return `${open} open tasks`;
+}
+
+/**
+ * The whole content of the tasks page: the filters, the quick add and the
+ * board. data is what the page's load function returns.
+ */
+<Tasks (
+  data: TasksData,
+  private filter: TasksFilter = {
+    client: data.filter.client,
+    project: data.filter.project,
+    assignee: data.filter.assignee,
+  },
+)>
+  <div class="work-tasks-tasks stack is-xl">
+    <header class="stack is-xs">
+      <p class="eyebrow">Work</p>
+      <h1>Tasks</h1>
+      <p class="lede">{openCount(data.tasks)}</p>
+    </header>
+
+    <div class="work-tasks-tasks-filters">
+      <Field label="Client" class="work-tasks-tasks-filter" reserveError={false}>
+        <NativeSelect
+          name="client"
+          value={filter.client}
+          options={clientChoices(data.clients)}
+          block
+          onchange={() => onClientChange(data.path, filter)}
+        />
+      </Field>
+
+      <Field label="Project" class="work-tasks-tasks-filter" reserveError={false}>
+        <NativeSelect
+          name="project"
+          value={filter.project}
+          options={projectChoices(data.projects, filter.client)}
+          block
+          onchange={() => onFilterChange(data.path, filter)}
+        />
+      </Field>
+
+      <Field label="Assignee" class="work-tasks-tasks-filter" reserveError={false}>
+        <NativeSelect
+          name="assignee"
+          value={filter.assignee}
+          options={assigneeChoices(data.users, data.currentUserId)}
+          block
+          onchange={() => onFilterChange(data.path, filter)}
+        />
+      </Field>
+
+      <ButtonLink e:if={isFiltered(data.filter)} href={`${data.path}/tasks`} variant="ghost">
+        Clear filters
+      </ButtonLink>
+    </div>
+
+    <TaskBoard
+      tasks={data.tasks}
+      clients={data.clients}
+      users={data.users}
+      projects={data.projects}
+      path={data.path}
+      today={data.today}
+      canManage={data.canManage}
+      defaultClientId={data.filter.client}
+      defaultProjectId={data.filter.project}
+      doneLimit={data.doneShown}
+    />
+  </div>
+</Tasks>

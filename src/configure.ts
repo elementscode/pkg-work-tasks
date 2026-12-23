@@ -28,7 +28,8 @@ export interface WorkTasksHooks {
    * Decides whether the current session may take an action. It throws to
    * refuse. Every page's load function and every `@rpc` function calls it
    * first with the action it performs. With no `authorize` passed, they
-   * refuse.
+   * refuse. It may return a promise, which is awaited before anything is
+   * read or written.
    */
   authorize?: (action: WorkTasksAction) => unknown;
 
@@ -102,7 +103,9 @@ export function authorize(action: WorkTasksAction): void {
     throw new ForbiddenError("@elements/work-tasks: pass an authorize function to workTasks.configure() to allow access.");
   }
 
-  hooks.authorize(action);
+  // The hook may read the app's database, and then it returns a promise. It
+  // is settled here, so a refusal is thrown before the caller goes on.
+  settle(hooks.authorize(action));
 }
 
 /**

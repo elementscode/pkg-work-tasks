@@ -1,0 +1,66 @@
+import "./style.css";
+import { Badge } from "@elements/ui/badge";
+import { Table, TableCell, TableHead } from "@elements/ui/table";
+import { TimeEntryRow, UserOption, formatCents, formatDay, formatHours, userName } from "../../models";
+
+function taskUrl(path: string, entry: TimeEntryRow): string {
+  return `${path}/tasks/${entry.taskId}`;
+}
+
+/**
+ * A table of time entries: day, person, hours, note and whether each is
+ * billed. showTask adds the task, with a link. canBill adds the rate and
+ * the amount, which a load function gives only to a person with the Bill
+ * action. empty is what the table says with no entries.
+ */
+<TimeList (
+  entries: TimeEntryRow[],
+  users: UserOption[],
+  path: string,
+  currency: string,
+  canBill: boolean = false,
+  showTask: boolean = false,
+  label: string = "Time",
+  empty: string = "No time logged yet.",
+)>
+  <p e:if={entries.length === 0} class="work-tasks-time-list-empty">{empty}</p>
+
+  <Table e:else label={label}>
+    <table>
+      <thead>
+        <tr>
+          <TableHead>Day</TableHead>
+          <TableHead e:if={showTask}>Task</TableHead>
+          <TableHead>Person</TableHead>
+          <TableHead align="end">Hours</TableHead>
+          <TableHead>Note</TableHead>
+          <TableHead e:if={canBill} align="end">Rate</TableHead>
+          <TableHead e:if={canBill} align="end">Amount</TableHead>
+          <TableHead>Billing</TableHead>
+        </tr>
+      </thead>
+      <tbody>
+        <tr e:for={entry of entries}>
+          <TableCell>{formatDay(entry.workedOn)}</TableCell>
+          <TableCell e:if={showTask} wrap>
+            <a class="link-action" href={taskUrl(path, entry)}>{entry.taskTitle}</a>
+          </TableCell>
+          <TableCell>{userName(users, entry.userId)}</TableCell>
+          <TableCell align="end" class="work-tasks-time-list-number">{formatHours(entry.minutes)}</TableCell>
+          <TableCell wrap class="work-tasks-time-list-quiet">{entry.note ?? ""}</TableCell>
+          <TableCell e:if={canBill} align="end" class="work-tasks-time-list-number">
+            {formatCents(entry.rateCents, currency)}
+          </TableCell>
+          <TableCell e:if={canBill} align="end" class="work-tasks-time-list-number">
+            {formatCents(entry.amountCents, currency)}
+          </TableCell>
+          <TableCell>
+            <Badge e:if={entry.invoiceLineId !== null} variant="success">Billed</Badge>
+            <Badge e:elseif={entry.billable} variant="outline">Unbilled</Badge>
+            <Badge e:else variant="neutral">Not billable</Badge>
+          </TableCell>
+        </tr>
+      </tbody>
+    </table>
+  </Table>
+</TimeList>

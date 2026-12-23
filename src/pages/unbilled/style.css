@@ -1,0 +1,132 @@
+@layer templates {
+  .work-tasks-unbilled-note {
+    margin: 0;
+    color: var(--ink-soft);
+  }
+
+  /* The line a refused invoice is explained on. It keeps its height while empty. */
+  .work-tasks-unbilled-error {
+    min-height: calc(var(--text-sm) * var(--leading-body));
+    margin: 0;
+    color: var(--danger-ink);
+    font-size: var(--text-sm);
+  }
+
+  /* The page is sized by the space it is given, so it also fits beside an
+     app's sidebar. */
+  .work-tasks-unbilled-wrap {
+    container-type: inline-size;
+  }
+
+  .work-tasks-unbilled-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .work-tasks-unbilled-client {
+    min-width: 0;
+    padding: var(--space-3) var(--space-4);
+  }
+
+  /* One client on one line: the toggle, the name, the oldest day, the
+     hours, the amount and the action. The numbers keep their own columns,
+     so they line up from client to client. */
+  .work-tasks-unbilled-row,
+  .work-tasks-unbilled-total {
+    display: grid;
+    grid-template-columns: var(--control-height-sm) minmax(0, 1fr) 12rem 5rem 8rem 9rem;
+    grid-template-areas: "toggle name oldest hours amount action";
+    align-items: center;
+    gap: var(--space-2) var(--space-4);
+  }
+
+  .work-tasks-unbilled-toggle {
+    grid-area: toggle;
+  }
+
+  .work-tasks-unbilled-name {
+    grid-area: name;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .work-tasks-unbilled-name a {
+    font-weight: var(--weight-medium);
+  }
+
+  .work-tasks-unbilled-quiet {
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+  }
+
+  .work-tasks-unbilled-oldest {
+    grid-area: oldest;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+  }
+
+  .work-tasks-unbilled-hours {
+    grid-area: hours;
+    text-align: end;
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  .work-tasks-unbilled-amount {
+    grid-area: amount;
+    text-align: end;
+    font-weight: var(--weight-semibold);
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  .work-tasks-unbilled-action {
+    grid-area: action;
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .work-tasks-unbilled-lines {
+    padding-top: var(--space-3);
+  }
+
+  .work-tasks-unbilled-number {
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  /* The grand total sits under the clients with its numbers in their columns. */
+  .work-tasks-unbilled-total {
+    padding: var(--space-3) var(--space-4);
+    border-top: 1px solid var(--rule-strong);
+    font-weight: var(--weight-semibold);
+  }
+
+  .work-tasks-unbilled-total-label {
+    grid-area: name;
+  }
+
+  /* In a narrow space a client takes three lines: the name, then the oldest
+     day, then the numbers and the action. */
+  @container (max-width: 52rem) {
+    .work-tasks-unbilled-row,
+    .work-tasks-unbilled-total {
+      grid-template-columns: var(--control-height-sm) minmax(0, 1fr) auto;
+      grid-template-areas:
+        "toggle name amount"
+        "toggle oldest hours"
+        "action action action";
+    }
+
+    .work-tasks-unbilled-total {
+      grid-template-areas: "toggle name amount" "toggle name hours";
+    }
+  }
+}

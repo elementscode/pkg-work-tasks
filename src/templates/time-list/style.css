@@ -1,0 +1,15 @@
+@layer templates {
+  .work-tasks-time-list-quiet {
+    color: var(--ink-soft);
+  }
+
+  /* Hours, rates and amounts line up digit under digit. */
+  .work-tasks-time-list-number {
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  .work-tasks-time-list-empty {
+    margin: 0;
+    color: var(--ink-soft);
+  }
+}

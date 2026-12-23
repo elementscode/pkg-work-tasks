@@ -1,0 +1,304 @@
+import "./style.css";
+import { flush } from "@elements/app";
+import { Avatar } from "@elements/ui/avatar";
+import { Badge } from "@elements/ui/badge";
+import { Button } from "@elements/ui/button";
+import { Field } from "@elements/ui/field";
+import { Input } from "@elements/ui/input";
+import { NativeSelect } from "@elements/ui/native-select";
+import {
+  ClientOption,
+  ProjectOption,
+  ProjectStatus,
+  TASK_STATUSES,
+  TaskStatus,
+  TaskWithTotals,
+  UserOption,
+  clientName,
+  formatDay,
+  formatHours,
+  isPastDue,
+  taskStatusName,
+  userName,
+} from "../../models";
+import { saveTask, setTaskStatus } from "../../tasks";
+
+/** The task being typed into the quick add, and what the last write said. */
+export interface BoardDraft {
+  title: string;
+  clientId: string;
+  projectId: string;
+  assigneeUserId: string;
+  error: string;
+  saving: boolean;
+}
+
+interface Choice {
+  value: string;
+  label: string;
+}
+
+const STATUS_CHOICES: Choice[] = TASK_STATUSES.map((status) => {
+  return { value: status, label: taskStatusName(status) };
+});
+
+function clientChoices(clients: ClientOption[]): Choice[] {
+  return clients.map((client) => ({ value: client.id, label: client.name }));
+}
+
+/* The projects of the chosen client that still take work, under "No project". */
+function projectChoices(projects: ProjectOption[], clientId: string): Choice[] {
+  const open = projects.filter((project) => {
+    return project.clientId === clientId && project.status !== ProjectStatus.Done;
+  });
+
+  return [{ value: "", label: "No project" }].concat(
+    open.map((project) => ({ value: project.id, label: project.name })),
+  );
+}
+
+function assigneeChoices(users: UserOption[]): Choice[] {
+  return [{ value: "", label: "Nobody" }].concat(
+    users.map((user) => ({ value: user.id, label: user.name })),
+  );
+}
+
+/* The cards of one column. Done shows the tasks finished last, and no more
+   of them than the limit. */
+function column(tasks: TaskWithTotals[], status: TaskStatus, doneLimit: number): TaskWithTotals[] {
+  const cards = tasks.filter((task) => task.status === status);
+
+  if (status !== TaskStatus.Done) {
+    return cards;
+  }
+
+  cards.sort((a, b) => finishedAt(b) - finishedAt(a));
+
+  return cards.slice(0, doneLimit);
+}
+
+function finishedAt(task: TaskWithTotals): number {
+  return task.completedAt ? new Date(task.completedAt).getTime() : 0;
+}
+
+function count(tasks: TaskWithTotals[], status: TaskStatus): number {
+  return tasks.filter((task) => task.status === status).length;
+}
+
+function emptyText(status: TaskStatus): string {
+  if (status === TaskStatus.Todo) {
+    return "Nothing to do. Add a task above.";
+  }
+
+  if (status === TaskStatus.Doing) {
+    return "Nothing in progress.";
+  }
+
+  return "Nothing finished yet.";
+}
+
+function taskUrl(path: string, task: TaskWithTotals): string {
+  return `${path}/tasks/${task.id}`;
+}
+
+/* The client, and the project when the task has one. */
+function where(clients: ClientOption[], task: TaskWithTotals): string {
+  const client = clientName(clients, task.clientId);
+
+  if (task.projectName === null) {
+    return client;
+  }
+
+  return `${client} · ${task.projectName}`;
+}
+
+function dueText(task: TaskWithTotals, today: string): string {
+  if (task.dueOn === null) {
+    return "";
+  }
+
+  if (isPastDue(task, today)) {
+    return `Past due ${formatDay(task.dueOn)}`;
+  }
+
+  return `Due ${formatDay(task.dueOn)}`;
+}
+
+function statusValue(task: TaskWithTotals): string {
+  return task.status;
+}
+
+function statusLabel(task: TaskWithTotals): string {
+  return `Status of ${task.title}`;
+}
+
+function onClientChange(draft: BoardDraft): void {
+  draft.projectId = "";
+}
+
+/* Adds the typed task and puts its card in the Todo column. */
+function onAdd(tasks: TaskWithTotals[], projects: ProjectOption[], draft: BoardDraft): void {
+  draft.saving = true;
+  draft.error = "";
+
+  try {
+    const saved = saveTask({
+      clientId: draft.clientId,
+      projectId: draft.projectId === "" ? null : draft.projectId,
+      title: draft.title,
+      assigneeUserId: draft.assigneeUserId === "" ? null : draft.assigneeUserId,
+    });
+
+    const project = projects.find((each) => each.id === saved.projectId);
+
+    tasks.push({ ...saved, minutes: 0, projectName: project ? project.name : null });
+    draft.title = "";
+  } catch (err) {
+    draft.error = (err as Error).message;
+  }
+
+  draft.saving = false;
+}
+
+/* Sets the status a person chose. The card then moves to that column, and
+   the select on it takes the focus again, so the keyboard stays on the task
+   that was changed. A refused change puts the select back. */
+function onStatusChange(event: Event, task: TaskWithTotals, draft: BoardDraft): void {
+  const select = event.target as HTMLSelectElement;
+
+  try {
+    const saved = setTaskStatus(task.id, select.value as TaskStatus);
+
+    task.status = saved.status;
+    task.completedAt = saved.completedAt;
+    draft.error = "";
+
+    flush();
+    document.querySelector<HTMLElement>(`[data-work-task="${task.id}"] select`)?.focus();
+  } catch (err) {
+    select.value = task.status;
+    draft.error = (err as Error).message;
+  }
+}
+
+/**
+ * A board of tasks in three columns, Todo, Doing and Done, with a quick add
+ * above it. Each card has a select that moves it to another status. tasks
+ * is the list the board draws and adds to. With a clientId or a projectId
+ * the quick add is for that client or project and does not ask for it.
+ * Done shows the doneLimit tasks finished last.
+ */
+<TaskBoard (
+  tasks: TaskWithTotals[],
+  clients: ClientOption[],
+  users: UserOption[],
+  projects: ProjectOption[],
+  path: string,
+  today: string,
+  canManage: boolean = false,
+  clientId: string = "",
+  projectId: string = "",
+  defaultClientId: string = "",
+  defaultProjectId: string = "",
+  doneLimit: number = 20,
+  private draft: BoardDraft = {
+    title: "",
+    clientId: clientId || defaultClientId,
+    projectId: projectId || defaultProjectId,
+    assigneeUserId: "",
+    error: "",
+    saving: false,
+  },
+)>
+  <div class="work-tasks-board-wrap stack is-md">
+    <form
+      e:if={canManage}
+      class="work-tasks-board-add"
+      onsubmit={() => onAdd(tasks, projects, draft)}
+    >
+      <Field label="New task" class="work-tasks-board-add-title" reserveError={false}>
+        <Input name="title" value={draft.title} placeholder="What needs doing" required />
+      </Field>
+
+      <Field e:if={clientId === ""} label="Client" class="work-tasks-board-add-field" reserveError={false}>
+        <NativeSelect
+          name="clientId"
+          value={draft.clientId}
+          options={clientChoices(clients)}
+          placeholder="Choose a client"
+          required
+          block
+          onchange={() => onClientChange(draft)}
+        />
+      </Field>
+
+      <Field e:if={projectId === ""} label="Project" class="work-tasks-board-add-field" reserveError={false}>
+        <NativeSelect
+          name="projectId"
+          value={draft.projectId}
+          options={projectChoices(projects, draft.clientId)}
+          block
+        />
+      </Field>
+
+      <Field label="Assignee" class="work-tasks-board-add-field" reserveError={false}>
+        <NativeSelect
+          name="assigneeUserId"
+          value={draft.assigneeUserId}
+          options={assigneeChoices(users)}
+          block
+        />
+      </Field>
+
+      <Button type="submit" variant="primary" loading={draft.saving}>Add</Button>
+    </form>
+
+    <p class="work-tasks-board-error" role="alert">{draft.error}</p>
+
+    <div class="work-tasks-board">
+      <section e:for={status of TASK_STATUSES} class="work-tasks-board-column" data-status={status}>
+        <div class="work-tasks-board-head">
+          <h2>{taskStatusName(status)}</h2>
+          <Badge variant="neutral">{count(tasks, status)}</Badge>
+        </div>
+
+        <ul class="work-tasks-board-cards">
+          <li
+            e:for={task of column(tasks, status, doneLimit)}
+            class="card work-tasks-card"
+            data-work-task={task.id}
+          >
+            <a class="work-tasks-card-title link-action" href={taskUrl(path, task)}>{task.title}</a>
+            <p class="work-tasks-card-meta">{where(clients, task)}</p>
+
+            <div class="work-tasks-card-foot">
+              <Avatar
+                e:if={task.assigneeUserId !== null}
+                size="sm"
+                alt={userName(users, task.assigneeUserId ?? "")}
+              />
+              <span
+                e:if={task.dueOn !== null}
+                class={["work-tasks-card-due", isPastDue(task, today) && "is-late"]}
+              >{dueText(task, today)}</span>
+              <span class="work-tasks-card-hours">{formatHours(task.minutes)}</span>
+
+              <NativeSelect
+                class="work-tasks-card-status"
+                size="sm"
+                name="status"
+                value={statusValue(task)}
+                options={STATUS_CHOICES}
+                disabled={!canManage}
+                aria-label={statusLabel(task)}
+                onchange={(event: Event) => onStatusChange(event, task, draft)}
+              />
+            </div>
+          </li>
+        </ul>
+
+        <p e:if={count(tasks, status) === 0} class="work-tasks-board-empty">{emptyText(status)}</p>
+      </section>
+    </div>
+  </div>
+</TaskBoard>

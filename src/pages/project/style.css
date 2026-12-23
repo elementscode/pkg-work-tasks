@@ -1,0 +1,39 @@
+@layer templates {
+  .work-tasks-project-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  .work-tasks-project-head h1 {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* The status control at the end of the heading's line. */
+  .work-tasks-project-status {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-inline-start: auto;
+  }
+
+  .work-tasks-project-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+    gap: var(--space-4);
+  }
+
+  .work-tasks-project-over {
+    --progress-color: var(--danger);
+  }
+
+  /* The line a refused change is explained on. It keeps its height while empty. */
+  .work-tasks-project-error {
+    min-height: calc(var(--text-sm) * var(--leading-body));
+    margin: 0;
+    color: var(--danger-ink);
+    font-size: var(--text-sm);
+  }
+}

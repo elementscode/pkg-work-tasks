@@ -1,0 +1,306 @@
+import "./style.css";
+import type { ProjectsData, ProjectsFilter } from "./index";
+import { redirect } from "@elements/app";
+import { Badge } from "@elements/ui/badge";
+import { Button, ButtonLink } from "@elements/ui/button";
+import { Card, CardContent } from "@elements/ui/card";
+import { Field } from "@elements/ui/field";
+import { Input } from "@elements/ui/input";
+import { NativeSelect } from "@elements/ui/native-select";
+import { Progress } from "@elements/ui/progress";
+import { Table, TableCell, TableHead } from "@elements/ui/table";
+import {
+  ClientOption,
+  PROJECT_STATUSES,
+  ProjectStatus,
+  ProjectWithTotals,
+  clientName,
+  formatCents,
+  formatHours,
+  parseDollars,
+  projectStatusName,
+} from "../../models";
+import { saveProject } from "../../projects";
+
+interface Choice {
+  value: string;
+  label: string;
+}
+
+/** The project being added. */
+interface ProjectForm {
+  clientId: string;
+  name: string;
+  budget: string;
+  rate: string;
+  error: string;
+  saving: boolean;
+}
+
+const STATUS_CHOICES: Choice[] = [{ value: "", label: "Every status" }].concat(
+  PROJECT_STATUSES.map((status) => ({ value: status, label: projectStatusName(status) })),
+);
+
+function clientChoices(clients: ClientOption[], first: string): Choice[] {
+  const choices = clients.map((client) => ({ value: client.id, label: client.name }));
+
+  if (first === "") {
+    return choices;
+  }
+
+  return [{ value: "", label: first }].concat(choices);
+}
+
+/** The address of the projects page with a filter, which a link can open. */
+export function projectsUrl(path: string, filter: ProjectsFilter): string {
+  const query: string[] = [];
+
+  if (filter.client !== "") {
+    query.push(`client=${encodeURIComponent(filter.client)}`);
+  }
+
+  if (filter.status !== "") {
+    query.push(`status=${encodeURIComponent(filter.status)}`);
+  }
+
+  if (query.length === 0) {
+    return `${path}/projects`;
+  }
+
+  return `${path}/projects?${query.join("&")}`;
+}
+
+function onFilterChange(path: string, filter: ProjectsFilter): void {
+  redirect(projectsUrl(path, filter));
+}
+
+function isFiltered(filter: ProjectsFilter): boolean {
+  return filter.client !== "" || filter.status !== "";
+}
+
+/** The Badge variant of a project status. */
+export function projectStatusVariant(status: ProjectStatus): "success" | "warning" | "neutral" {
+  if (status === ProjectStatus.Active) {
+    return "success";
+  }
+
+  if (status === ProjectStatus.OnHold) {
+    return "warning";
+  }
+
+  return "neutral";
+}
+
+/** What was used of a budget: "$41,200 of $60,000". */
+export function budgetText(project: ProjectWithTotals, currency: string): string {
+  const used = formatCents(project.amountCents, currency, true);
+  const budget = formatCents(project.budgetCents ?? 0, currency, true);
+
+  return `${used} of ${budget}`;
+}
+
+function budgetLabel(project: ProjectWithTotals): string {
+  return `Budget used on ${project.name}`;
+}
+
+function isOver(project: ProjectWithTotals): boolean {
+  return project.budgetCents !== null && project.amountCents > project.budgetCents;
+}
+
+function projectCount(projects: ProjectWithTotals[]): string {
+  if (projects.length === 1) {
+    return "1 project";
+  }
+
+  return `${projects.length} projects`;
+}
+
+/* An amount a person typed, in whole cents, or null for an empty field. It
+   throws for text that is not an amount. */
+function typedCents(text: string, what: string): number | null {
+  if (text.trim() === "") {
+    return null;
+  }
+
+  const cents = parseDollars(text);
+
+  if (cents === null) {
+    throw new Error(`${what} is an amount of dollars, such as 150.`);
+  }
+
+  return cents;
+}
+
+/* Adds the typed project and puts it in the list by its name. A budget and
+   a rate are sent only by a person who can see them. */
+function onAdd(data: ProjectsData, form: ProjectForm): void {
+  form.saving = true;
+  form.error = "";
+
+  try {
+    const saved = saveProject({
+      clientId: form.clientId,
+      name: form.name,
+      budgetCents: data.canBill ? typedCents(form.budget, "A budget") : undefined,
+      rateCents: data.canBill ? typedCents(form.rate, "A rate") : undefined,
+    });
+
+    data.projects.push({
+      ...saved,
+      taskCount: 0,
+      openTaskCount: 0,
+      minutes: 0,
+      billableMinutes: 0,
+      amountCents: 0,
+    });
+
+    data.projects.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+    form.name = "";
+    form.budget = "";
+    form.rate = "";
+  } catch (err) {
+    form.error = (err as Error).message;
+  }
+
+  form.saving = false;
+}
+
+/**
+ * The whole content of the projects page: the filters, a form that adds a
+ * project, and every project with its open tasks, hours and budget used.
+ * data is what the page's load function returns.
+ */
+<Projects (
+  data: ProjectsData,
+  private filter: ProjectsFilter = {
+    client: data.filter.client,
+    status: data.filter.status,
+  },
+  private form: ProjectForm = {
+    clientId: data.filter.client,
+    name: "",
+    budget: "",
+    rate: "",
+    error: "",
+    saving: false,
+  },
+)>
+  <div class="work-tasks-projects stack is-xl">
+    <header class="stack is-xs">
+      <p class="eyebrow">Work</p>
+      <h1>Projects</h1>
+      <p class="lede">{projectCount(data.projects)}</p>
+    </header>
+
+    <Card e:if={data.canManage} title="Add a project">
+      <CardContent>
+        <form class="work-tasks-projects-form" onsubmit={() => onAdd(data, form)}>
+          <Field label="Client" class="work-tasks-projects-form-field" reserveError={false}>
+            <NativeSelect
+              name="clientId"
+              value={form.clientId}
+              options={clientChoices(data.clients, "")}
+              placeholder="Choose a client"
+              required
+              block
+            />
+          </Field>
+
+          <Field label="Name" class="work-tasks-projects-form-name" reserveError={false}>
+            <Input name="name" value={form.name} placeholder="Website rebuild" required />
+          </Field>
+
+          <Field e:if={data.canBill} label="Budget" class="work-tasks-projects-form-field" reserveError={false}>
+            <Input name="budget" value={form.budget} placeholder="60000" inputmode="decimal" />
+          </Field>
+
+          <Field e:if={data.canBill} label="Hourly rate" class="work-tasks-projects-form-field" reserveError={false}>
+            <Input name="rate" value={form.rate} placeholder="Client's rate" inputmode="decimal" />
+          </Field>
+
+          <Button type="submit" variant="primary" loading={form.saving}>Add project</Button>
+        </form>
+
+        <p class="work-tasks-projects-error" role="alert">{form.error}</p>
+      </CardContent>
+    </Card>
+
+    <div class="work-tasks-projects-filters">
+      <Field label="Client" class="work-tasks-projects-filter" reserveError={false}>
+        <NativeSelect
+          name="client"
+          value={filter.client}
+          options={clientChoices(data.clients, "Every client")}
+          block
+          onchange={() => onFilterChange(data.path, filter)}
+        />
+      </Field>
+
+      <Field label="Status" class="work-tasks-projects-filter" reserveError={false}>
+        <NativeSelect
+          name="status"
+          value={filter.status}
+          options={STATUS_CHOICES}
+          block
+          onchange={() => onFilterChange(data.path, filter)}
+        />
+      </Field>
+
+      <ButtonLink e:if={isFiltered(data.filter)} href={`${data.path}/projects`} variant="ghost">
+        Clear filters
+      </ButtonLink>
+    </div>
+
+    <p e:if={data.projects.length === 0} class="work-tasks-projects-quiet">
+      No projects here yet. A project groups a client's tasks and can carry a budget.
+    </p>
+
+    <Table e:else label="Projects">
+      <table>
+        <thead>
+          <tr>
+            <TableHead>Project</TableHead>
+            <TableHead>Client</TableHead>
+            <TableHead>Status</TableHead>
+            <TableHead align="end">Open tasks</TableHead>
+            <TableHead align="end">Hours</TableHead>
+            <TableHead e:if={data.canBill}>Budget used</TableHead>
+          </tr>
+        </thead>
+        <tbody>
+          <tr e:for={project of data.projects}>
+            <TableCell wrap>
+              <a class="link-action" href={`${data.path}/projects/${project.id}`}>{project.name}</a>
+            </TableCell>
+            <TableCell>
+              <a href={`${data.clientPath}/${project.clientId}`}>{clientName(data.clients, project.clientId)}</a>
+            </TableCell>
+            <TableCell>
+              <Badge variant={projectStatusVariant(project.status)}>{projectStatusName(project.status)}</Badge>
+            </TableCell>
+            <TableCell align="end" class="work-tasks-projects-number">{project.openTaskCount}</TableCell>
+            <TableCell align="end" class="work-tasks-projects-number">{formatHours(project.minutes)}</TableCell>
+            <TableCell e:if={data.canBill}>
+              <div
+                e:if={project.budgetCents !== null}
+                class={["work-tasks-projects-budget", isOver(project) && "is-over"]}
+              >
+                <Progress
+                  value={project.amountCents}
+                  max={project.budgetCents ?? 1}
+                  size="sm"
+                  aria-label={budgetLabel(project)}
+                  getValueLabel={() => budgetText(project, data.currency)}
+                />
+                <span class="work-tasks-projects-budget-text">{budgetText(project, data.currency)}</span>
+              </div>
+              <span e:else class="work-tasks-projects-budget-text">
+                {formatCents(project.amountCents, data.currency, true)}, no budget
+              </span>
+            </TableCell>
+          </tr>
+        </tbody>
+      </table>
+    </Table>
+  </div>
+</Projects>
