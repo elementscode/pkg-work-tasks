@@ -24,13 +24,10 @@ const DONE_SHOWN = 20;
 
 /**
  * What the page of one project shows. title is the page's title, for the
- * app's <title>. path is the work path from the app's config, and the links
- * in the page start with it.
+ * app's <title>.
  */
 export interface ProjectData {
   title: string;
-  path: string;
-  clientPath: string;
   currency: string;
   today: string;
   project: ProjectWithTotals;
@@ -63,8 +60,23 @@ export interface ProjectData {
 }
 
 /**
- * Loads the page of the project whose id is `req.params.id`. An app routes
- * it at `<path>/projects/:id`. It throws a NotFoundError when no project
+ * The addresses the page of one project links to. The app's page passes
+ * them to the template as `links`.
+ */
+export interface ProjectLinks {
+  /** The projects page, which the back link opens. */
+  projects: string;
+
+  /** The page of one task. */
+  task: (id: string) => string;
+
+  /** The app's page of one client. */
+  client: (id: string) => string;
+}
+
+/**
+ * Loads the page of the project whose id is `req.params.id`, so an app
+ * routes it at an address that ends in `:id`. It throws a NotFoundError when no project
  * has the id. It has a route's signature, so an app's route passes its own
  * req and res.
  *
@@ -81,8 +93,6 @@ export default function load(req: Request, res: Response): ProjectData {
 
   return {
     title: project.name,
-    path: options.path,
-    clientPath: options.clientPath,
     currency: options.currency,
     today: localDay(new Date()),
     project: context.canBill ? project : projectWithoutMoney(project),

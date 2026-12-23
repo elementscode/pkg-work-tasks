@@ -22,13 +22,10 @@ export const TASK_TIME_PAGE_SIZE = 25;
 
 /**
  * What the page of one task shows. title is the page's title, for the app's
- * <title>. path is the work path from the app's config, and the links in
- * the page start with it.
+ * <title>.
  */
 export interface TaskData {
   title: string;
-  path: string;
-  clientPath: string;
   currency: string;
   today: string;
   task: TaskWithTotals;
@@ -59,8 +56,23 @@ export interface TaskData {
 }
 
 /**
- * Loads the page of the task whose id is `req.params.id`. An app routes it
- * at `<path>/tasks/:id`. The query's `page` is the page of the task's time.
+ * The addresses the page of one task links to. The app's page passes them
+ * to the template as `links`.
+ */
+export interface TaskLinks {
+  /** The tasks page, which the back link opens. */
+  tasks: string;
+
+  /** The page of one project. */
+  project: (id: string) => string;
+
+  /** The app's page of one client. */
+  client: (id: string) => string;
+}
+
+/**
+ * Loads the page of the task whose id is `req.params.id`, so an app routes
+ * it at an address that ends in `:id`. The query's `page` is the page of the task's time.
  * It throws a NotFoundError when no task has the id. It has a route's
  * signature, so an app's route passes its own req and res.
  *
@@ -84,8 +96,6 @@ export default function load(req: Request, res: Response): TaskData {
 
   return {
     title: task.title,
-    path: options.path,
-    clientPath: options.clientPath,
     currency: options.currency,
     today: localDay(new Date()),
     task: context.canBill ? task : taskWithoutMoney(task),

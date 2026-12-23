@@ -28,13 +28,10 @@ export interface ProjectsFilter {
 
 /**
  * What the projects page shows. title is the page's title, for the app's
- * <title>. path is the work path from the app's config, and the links in
- * the page start with it.
+ * <title>.
  */
 export interface ProjectsData {
   title: string;
-  path: string;
-  clientPath: string;
   currency: string;
   clients: ClientOption[];
 
@@ -55,6 +52,18 @@ export interface ProjectsData {
    */
   canBill: boolean;
   canManage: boolean;
+}
+
+/**
+ * The addresses the projects page links to. The app's page passes them to
+ * the template as `links`.
+ */
+export interface ProjectsLinks {
+  /** The page of one project. */
+  project: (id: string) => string;
+
+  /** The app's page of one client. */
+  client: (id: string) => string;
 }
 
 /**
@@ -94,8 +103,6 @@ export default function load(req: Request, res: Response): ProjectsData {
 
   return {
     title: "Projects",
-    path: options.path,
-    clientPath: options.clientPath,
     currency: options.currency,
     clients: context.clients,
     projects: context.canBill ? list.rows : list.rows.map(projectWithoutMoney),

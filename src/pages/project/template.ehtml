@@ -1,5 +1,5 @@
 import "./style.css";
-import type { ProjectData } from "./index";
+import type { ProjectData, ProjectLinks } from "./index";
 import { Badge } from "@elements/ui/badge";
 import { NativeSelect } from "@elements/ui/native-select";
 import { PageHeader } from "@elements/ui/page-header";
@@ -120,20 +120,22 @@ function taskSummary(project: ProjectWithTotals): string {
 /**
  * The content of the page of one project: its client and status, its hours
  * and budget, its tasks on a board and its latest time. data is what the
- * page's load function returns.
+ * page's load function returns. links is where the app routes the projects
+ * page, the page of a task and the page of a client.
  */
 <Project (
   data: ProjectData,
+  links: ProjectLinks,
   private state: StatusState = { error: "" },
 )>
   <div class="work-tasks-project stack is-lg">
-    <PageHeader title={data.title} backHref={`${data.path}/projects`} backText="Projects">
+    <PageHeader title={data.title} backHref={links.projects} backText="Projects">
       <Badge slot="badge" variant={projectStatusVariant(data.project.status)}>
         {projectStatusName(data.project.status)}
       </Badge>
 
       <p slot="description">
-        <a href={`${data.clientPath}/${data.project.clientId}`}>{clientName(data.clients, data.project.clientId)}</a>
+        <a href={links.client(data.project.clientId)}>{clientName(data.clients, data.project.clientId)}</a>
         <span e:if={days(data.project) !== ""}> · {days(data.project)}</span>
       </p>
 
@@ -188,7 +190,7 @@ function taskSummary(project: ProjectWithTotals): string {
         clients={data.clients}
         users={data.users}
         projects={data.projects}
-        path={data.path}
+        taskHref={links.task}
         today={data.today}
         canManage={data.canManageTasks}
         clientId={data.project.clientId}
@@ -206,10 +208,9 @@ function taskSummary(project: ProjectWithTotals): string {
       <TimeList
         entries={data.entries}
         users={data.users}
-        path={data.path}
         currency={data.currency}
         canBill={data.canBill}
-        showTask
+        taskHref={links.task}
         label="Recent time on this project"
       />
     </TableFrame>

@@ -3,13 +3,15 @@ import { Badge } from "@elements/ui/badge";
 import { Table, TableCell, TableHead } from "@elements/ui/table";
 import { TimeEntryRow, UserOption, formatCents, formatDay, formatHours, userName } from "../../models";
 
-function taskUrl(path: string, entry: TimeEntryRow): string {
-  return `${path}/tasks/${entry.taskId}`;
+/* The address of an entry's task, or none when the list was given no taskHref. */
+function taskLink(taskHref: ((id: string) => string) | undefined, entry: TimeEntryRow): string {
+  return taskHref ? taskHref(entry.taskId) : "";
 }
 
 /**
  * A table of time entries: day, person, hours, note and whether each is
- * billed. showTask adds the task, with a link. canBill adds the rate and
+ * billed. taskHref gives the address of one task's page from its id, and
+ * with it the table has a column with each entry's task, as a link. canBill adds the rate and
  * the amount, which a load function gives only to a person with the Bill
  * action. A page puts it in a TableFrame, which draws the empty state and
  * the pages.
@@ -17,10 +19,9 @@ function taskUrl(path: string, entry: TimeEntryRow): string {
 <TimeList (
   entries: TimeEntryRow[],
   users: UserOption[],
-  path: string,
   currency: string,
   canBill: boolean = false,
-  showTask: boolean = false,
+  taskHref: ((id: string) => string) | undefined = undefined,
   label: string = "Time",
 )>
   <Table label={label}>
@@ -28,7 +29,7 @@ function taskUrl(path: string, entry: TimeEntryRow): string {
       <thead>
         <tr>
           <TableHead>Day</TableHead>
-          <TableHead e:if={showTask}>Task</TableHead>
+          <TableHead e:if={taskHref !== undefined}>Task</TableHead>
           <TableHead>Person</TableHead>
           <TableHead align="end">Hours</TableHead>
           <TableHead>Note</TableHead>
@@ -40,8 +41,8 @@ function taskUrl(path: string, entry: TimeEntryRow): string {
       <tbody>
         <tr e:for={entry of entries}>
           <TableCell>{formatDay(entry.workedOn)}</TableCell>
-          <TableCell e:if={showTask} wrap>
-            <a class="link-action" href={taskUrl(path, entry)}>{entry.taskTitle}</a>
+          <TableCell e:if={taskHref !== undefined} wrap>
+            <a class="link-action" href={taskLink(taskHref, entry)}>{entry.taskTitle}</a>
           </TableCell>
           <TableCell>{userName(users, entry.userId)}</TableCell>
           <TableCell align="end" class="work-tasks-time-list-number">{formatHours(entry.minutes)}</TableCell>

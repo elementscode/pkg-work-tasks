@@ -5,12 +5,6 @@ import { ClientOption, UnbilledLine, UserOption, WorkTasksAction } from "./model
  * Plain values from the app's config.jsoc, passed as `config.workTasks`.
  */
 export interface WorkTasksOptions {
-  /** The path the app routes the work pages under. Links in the pages start with it. */
-  path?: string;
-
-  /** The path of the app's clients pages. A client's name links to `${clientPath}/${clientId}`. */
-  clientPath?: string;
-
   /** The ISO 4217 code the pages format money in. */
   currency?: string;
 
@@ -54,8 +48,9 @@ export interface WorkTasksHooks {
 
   /**
    * Creates an invoice for a client from lines of unbilled time, marks the
-   * entries of each line billed with `markBilled`, and returns the URL of
-   * the invoice. The package calls it inside its own `db.tx()`, so the
+   * entries of each line billed with `markBilled`, and returns the id of
+   * the invoice. The unbilled page then opens the address its `links.invoice`
+   * gives for that id. The package calls it inside its own `db.tx()`, so the
    * hook's writes commit together and a throw rolls all of them back. With
    * no hook the unbilled page has no action.
    */
@@ -63,8 +58,6 @@ export interface WorkTasksHooks {
 }
 
 const DEFAULTS: Required<WorkTasksOptions> = {
-  path: "/work",
-  clientPath: "/clients",
   currency: "USD",
   weekTargetMinutes: 2400,
 };
@@ -195,7 +188,7 @@ export function canCreateInvoice(): boolean {
 }
 
 /**
- * The URL of the invoice the app's createInvoice hook creates from a
+ * The id of the invoice the app's createInvoice hook creates from a
  * client's unbilled lines.
  *
  * @server

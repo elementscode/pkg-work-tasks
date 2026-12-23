@@ -98,10 +98,6 @@ function emptyText(status: TaskStatus): string {
   return "Nothing finished yet.";
 }
 
-function taskUrl(path: string, task: TaskWithTotals): string {
-  return `${path}/tasks/${task.id}`;
-}
-
 /* The client, and the project when the task has one. */
 function where(clients: ClientOption[], task: TaskWithTotals): string {
   const client = clientName(clients, task.clientId);
@@ -195,7 +191,8 @@ function onStatusChange(event: Event, task: TaskWithTotals, draft: BoardDraft): 
 /**
  * A board of tasks in three columns, Todo, Doing and Done, with a quick add
  * above it. Each card has a select that moves it to another status. tasks
- * is the list the board draws and adds to. With a clientId or a projectId
+ * is the list the board draws and adds to. taskHref gives the address of one
+ * task's page from its id, and each card's title links to it. With a clientId or a projectId
  * the quick add is for that client or project and does not ask for it.
  * Done shows the doneLimit tasks finished last.
  */
@@ -204,7 +201,7 @@ function onStatusChange(event: Event, task: TaskWithTotals, draft: BoardDraft): 
   clients: ClientOption[],
   users: UserOption[],
   projects: ProjectOption[],
-  path: string,
+  taskHref: (id: string) => string,
   today: string,
   canManage: boolean = false,
   clientId: string = "",
@@ -279,7 +276,7 @@ function onStatusChange(event: Event, task: TaskWithTotals, draft: BoardDraft): 
             class="card work-tasks-card"
             data-work-task={task.id}
           >
-            <a class="work-tasks-card-title link-action" href={taskUrl(path, task)}>{task.title}</a>
+            <a class="work-tasks-card-title link-action" href={taskHref(task.id)}>{task.title}</a>
             <p class="work-tasks-card-meta">{where(clients, task)}</p>
 
             <div class="work-tasks-card-foot">

@@ -1,5 +1,5 @@
 import "./style.css";
-import type { UnbilledData, UnbilledRow } from "./index";
+import type { UnbilledData, UnbilledLinks, UnbilledRow } from "./index";
 import { redirect } from "@elements/app";
 import { Badge } from "@elements/ui/badge";
 import { Button } from "@elements/ui/button";
@@ -84,17 +84,18 @@ function toggleLabel(data: UnbilledData, row: UnbilledRow): string {
   return `Show the lines of ${clientName(data.clients, row.clientId)}`;
 }
 
-/* Creates the invoice and goes to it. The button shows its loading state
-   while the invoice is created, and no longer when the browser leaves. */
-function onCreateInvoice(row: UnbilledRow, state: InvoiceState): void {
+/* Creates the invoice and goes to its page, at the address the app's links
+   give for the invoice's id. The button shows its loading state while the
+   invoice is created, and no longer when the browser leaves. */
+function onCreateInvoice(row: UnbilledRow, state: InvoiceState, links: UnbilledLinks): void {
   state.clientId = row.clientId;
   state.error = "";
 
   try {
-    const url = createInvoiceFor(row.clientId);
+    const invoiceId = createInvoiceFor(row.clientId);
 
     state.clientId = "";
-    redirect(url);
+    redirect(links.invoice(invoiceId));
   } catch (err) {
     state.error = (err as Error).message;
     state.clientId = "";
@@ -104,10 +105,13 @@ function onCreateInvoice(row: UnbilledRow, state: InvoiceState): void {
 /**
  * The whole content of the unbilled page: each client's billable time that
  * no invoice has billed, with a button that creates an invoice from it, and
- * the total. data is what the page's load function returns.
+ * the total. data is what the page's load function returns. links is where
+ * the app routes the page of a task, of a project, of a client and of an
+ * invoice.
  */
 <Unbilled (
   data: UnbilledData,
+  links: UnbilledLinks,
   private state: InvoiceState = { clientId: "", error: "" },
 )>
   <div class="work-tasks-unbilled stack is-lg">
@@ -141,7 +145,7 @@ function onCreateInvoice(row: UnbilledRow, state: InvoiceState): void {
               </div>
 
               <div class="work-tasks-unbilled-name">
-                <a href={`${data.clientPath}/${row.clientId}`}>{clientName(data.clients, row.clientId)}</a>
+                <a href={links.client(row.clientId)}>{clientName(data.clients, row.clientId)}</a>
                 <span class="work-tasks-unbilled-quiet">{entryCount(row)}</span>
               </div>
 
@@ -161,7 +165,7 @@ function onCreateInvoice(row: UnbilledRow, state: InvoiceState): void {
                   loading={state.clientId === row.clientId}
                   disabled={state.clientId !== "" && state.clientId !== row.clientId}
                   focusableWhenDisabled
-                  onclick={() => onCreateInvoice(row, state)}
+                  onclick={() => onCreateInvoice(row, state, links)}
                 >
                   Create invoice
                 </Button>
@@ -185,10 +189,10 @@ function onCreateInvoice(row: UnbilledRow, state: InvoiceState): void {
                     <tbody>
                       <tr e:for={line of row.lines}>
                         <TableCell wrap class="work-tasks-unbilled-task">
-                          <a class="link-action" href={`${data.path}/tasks/${line.taskId}`}>{line.taskTitle}</a>
+                          <a class="link-action" href={links.task(line.taskId)}>{line.taskTitle}</a>
                         </TableCell>
                         <TableCell>
-                          <a e:if={line.projectId !== null} href={`${data.path}/projects/${line.projectId}`}>
+                          <a e:if={line.projectId !== null} href={links.project(line.projectId ?? "")}>
                             {line.projectName}
                           </a>
                           <span e:else class="work-tasks-unbilled-quiet">No project</span>

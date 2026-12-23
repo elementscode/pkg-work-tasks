@@ -1,5 +1,5 @@
 import "./style.css";
-import type { TimeData, TimeTask } from "./index";
+import type { TimeData, TimeLinks, TimeTask } from "./index";
 import { flush } from "@elements/app";
 import {
   AlertDialog,
@@ -131,8 +131,13 @@ function weekLabel(data: TimeData): string {
   return `${data.userName} · ${range}`;
 }
 
-function weekUrl(path: string, day: string): string {
-  return `${path}/time?week=${day}`;
+/* This week, as a link relative to the time page: the page's own address
+   with no query. */
+const THIS_WEEK = "?";
+
+/* The week of a day, as a link relative to the time page. */
+function weekQuery(day: string): string {
+  return `?week=${day}`;
 }
 
 /* The tasks a person can log time on, labeled "Client: Task", their own first. */
@@ -341,10 +346,12 @@ function onRemove(event: MouseEvent, data: TimeData, removal: TimeRemoval, edit:
 /**
  * The whole content of the time page: one person's week in seven days, its
  * totals, and a row that logs time. An entry can be changed and removed
- * until it is billed. data is what the page's load function returns.
+ * until it is billed. data is what the page's load function returns. links
+ * is where the app routes the page of a task.
  */
 <Time (
   data: TimeData,
+  links: TimeLinks,
   private draft: TimeDraft = {
     taskId: data.tasks.length > 0 ? data.tasks[0].id : "",
     workedOn: firstDay(data),
@@ -367,12 +374,12 @@ function onRemove(event: MouseEvent, data: TimeData, removal: TimeRemoval, edit:
 )>
   <div class="work-tasks-time stack is-lg" oninsert={() => reloadWhenStale()}>
     <PageHeader label="Work" title={data.title} description={weekLabel(data)}>
-      <ButtonLink slot="actions" href={weekUrl(data.path, addDays(data.weekStartsOn, -7))}>
+      <ButtonLink slot="actions" href={weekQuery(addDays(data.weekStartsOn, -7))}>
         <Icon name="chevron-left" />
         Previous week
       </ButtonLink>
-      <ButtonLink slot="actions" href={`${data.path}/time`} variant="ghost">This week</ButtonLink>
-      <ButtonLink slot="actions" href={weekUrl(data.path, addDays(data.weekStartsOn, 7))}>
+      <ButtonLink slot="actions" href={THIS_WEEK} variant="ghost">This week</ButtonLink>
+      <ButtonLink slot="actions" href={weekQuery(addDays(data.weekStartsOn, 7))}>
         Next week
         <Icon name="chevron-right" />
       </ButtonLink>
@@ -500,7 +507,7 @@ function onRemove(event: MouseEvent, data: TimeData, removal: TimeRemoval, edit:
                 </form>
 
                 <div e:else class="stack is-xs">
-                  <a class="work-tasks-time-entry-task link-action" href={`${data.path}/tasks/${entry.taskId}`}>
+                  <a class="work-tasks-time-entry-task link-action" href={links.task(entry.taskId)}>
                     {entryLabel(data.clients, entry)}
                   </a>
                   <p e:if={entry.note !== null} class="work-tasks-time-entry-note">{entry.note}</p>

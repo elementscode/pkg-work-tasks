@@ -197,8 +197,8 @@ export function releaseBilled(invoiceLineIds: string[]): number {
 }
 
 /**
- * Creates an invoice for a client's unbilled time and returns the URL of
- * the invoice. It calls the app's createInvoice hook with the client's
+ * Creates an invoice for a client's unbilled time and returns the id of
+ * the invoice, which the app's createInvoice hook returned. It calls the app's createInvoice hook with the client's
  * unbilled lines inside one transaction, so the invoice and the billed
  * marks commit together. The hook must mark every entry it was given billed.
  *
@@ -218,7 +218,7 @@ export function createInvoiceFor(clientId: string): string {
       throw new ValidationError("This client has no unbilled time to invoice.");
     }
 
-    const url = createInvoice(clientId, lines);
+    const invoiceId = createInvoice(clientId, lines);
     const entryIds = lines.flatMap((line) => line.entryIds);
 
     const left = db.query<{ id: string }>`
@@ -235,7 +235,7 @@ export function createInvoiceFor(clientId: string): string {
       throw new Error("@elements/work-tasks: the createInvoice hook must mark every entry of its lines billed with markBilled().");
     }
 
-    return url;
+    return invoiceId;
   });
 }
 

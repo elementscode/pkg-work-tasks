@@ -315,10 +315,12 @@ export function lastPage(total: number, pageSize: number): number {
 }
 
 /**
- * The address of a list with its filters and its page. An empty filter and
- * page 1 are left out, so the first page with no filter is the bare path.
+ * The query string of a list with its filters and its page, as a link
+ * relative to the page it is on: `?client=...&page=2`. An empty filter and
+ * page 1 are left out, so the first page with no filter is `?`, which a
+ * browser reads as the page's own address with no query.
  */
-export function listUrl(path: string, filters: Record<string, string>, page: number = 1): string {
+export function listQuery(filters: Record<string, string>, page: number = 1): string {
   const query: string[] = [];
 
   for (const [name, value] of Object.entries(filters)) {
@@ -331,7 +333,7 @@ export function listUrl(path: string, filters: Record<string, string>, page: num
     query.push(`page=${page}`);
   }
 
-  return query.length === 0 ? path : `${path}?${query.join("&")}`;
+  return `?${query.join("&")}`;
 }
 
 /**

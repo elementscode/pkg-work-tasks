@@ -28,13 +28,10 @@ export interface TimeTask {
 
 /**
  * What the time page shows: one person's week. title is the page's title,
- * for the app's <title>. path is the work path from the app's config, and
- * the links in the page start with it.
+ * for the app's <title>.
  */
 export interface TimeData {
   title: string;
-  path: string;
-  clientPath: string;
   currency: string;
   today: string;
 
@@ -56,6 +53,15 @@ export interface TimeData {
   weekTargetMinutes: number;
   canBill: boolean;
   canLogTime: boolean;
+}
+
+/**
+ * The addresses the time page links to. The app's page passes them to the
+ * template as `links`.
+ */
+export interface TimeLinks {
+  /** The page of one task. */
+  task: (id: string) => string;
 }
 
 /**
@@ -94,8 +100,6 @@ export default function load(req: Request, res: Response): TimeData {
 
   return {
     title: "Time",
-    path: options.path,
-    clientPath: options.clientPath,
     currency: options.currency,
     today,
     weekStartsOn,

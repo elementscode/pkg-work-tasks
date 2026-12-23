@@ -122,7 +122,7 @@ function createInvoice(clientId: string, lines: UnbilledLine[]): string {
     markBilled(line.entryIds, LINE_ONE);
   }
 
-  return "/invoices/INV-0001";
+  return "INV-0001";
 }
 
 /* Checks that a hook which refuses one action refuses every function of

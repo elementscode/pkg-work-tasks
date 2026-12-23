@@ -26,22 +26,19 @@ elements install @elements/work-tasks
 
 The package reads one section of the app's `config.jsoc`. Every key has a
 default and works in development and in production as written here. No key
-holds a secret.
+holds a secret, a path or a URL.
 
 ```jsoc config.jsoc
 workTasks: {
-  path: "/b/work",
-  clientPath: "/b/clients",
   currency: "USD",
   weekTargetMinutes: 2400,
 },
 ```
 
-`path` is the path the six pages are routed under. `clientPath` is the path
-of the app's client pages, and a client's name links to
-`<clientPath>/<clientId>`. `currency` is the ISO 4217 code the pages format
-money in. `weekTargetMinutes` is the minutes a person is expected to bill in
-a week.
+`currency` is the ISO 4217 code the pages format money in.
+`weekTargetMinutes` is the minutes a person is expected to bill in a week.
+The app's `index.ts` decides the address of each page, and each page of the
+app passes the addresses it links to as `links`. "Routes" below has both.
 
 ### Setup
 
@@ -54,14 +51,14 @@ import config from "#config";
 import * as auth from "@elements/auth";
 import * as workTasks from "@elements/work-tasks";
 import { authorizeWorkTasks } from "#app/shared/guard";
-import { createInvoiceFromUnbilled, invoicePath } from "#app/shared/work/invoicing";
+import { createInvoiceFromUnbilled } from "#app/shared/work/invoicing";
 
 workTasks.configure(config.workTasks, {
   authorize: authorizeWorkTasks,
   currentUserId: () => auth.currentUser()?.id ?? null,
   clients: clientNames,
   users: staffOptions,
-  createInvoice: (clientId, lines) => invoicePath(createInvoiceFromUnbilled(clientId, lines).id),
+  createInvoice: (clientId, lines) => createInvoiceFromUnbilled(clientId, lines).id,
 });
 ```
 
@@ -70,8 +67,14 @@ workTasks.configure(config.workTasks, {
 The package has six pages. Each is a page of the app, which holds `<html>`
 and the app's layout. This is the tasks page of `apps/services`. `shellFor`,
 `Shell`, `SiteLayout` and the favicon are files of that scaffold. The other five
-are written the same way, with the folder, tag and data type from the table
-under "Pages".
+are written the same way, with the folder, tag, data type and links type from
+the table under "Pages".
+
+The app's template passes `links`: the address of each page the tasks page
+links to. A link that takes an id is a function. `links` is required, so a
+page that leaves one out is a compile error. The package builds no address
+of another page itself. A filter, a view or a page number is a query on the
+page's own address, such as `?view=list&page=2`.
 
 ```ts app/pages/work/tasks/index.ts
 import { Request, Response } from "@elements/app";
@@ -106,13 +109,36 @@ import { SiteLayout } from "#app/shared/templates/site-layout";
   </head>
   <body>
     <SiteLayout {shell} active="tasks">
-      <Tasks {data} />
+      <Tasks
+        {data}
+        links={{
+          task: (id: string) => `/b/work/tasks/${id}`,
+          project: (id: string) => `/b/work/projects/${id}`,
+          client: (id: string) => `/b/clients/${id}`,
+        }}
+      />
     </SiteLayout>
   </body>
 </html>
 ```
 
-The routes go in `index.ts`, each under the `path` key:
+The unbilled page also takes `invoice`, the app's page of one invoice. After
+Create invoice, the page opens the address `invoice` gives for the id the
+`createInvoice` hook returned.
+
+```ehtml app/pages/work/unbilled/template.ehtml
+<Unbilled
+  {data}
+  links={{
+    task: (id: string) => `/b/work/tasks/${id}`,
+    project: (id: string) => `/b/work/projects/${id}`,
+    client: (id: string) => `/b/clients/${id}`,
+    invoice: (id: string) => `/b/invoices/${id}`,
+  }}
+/>
+```
+
+The routes go in `index.ts`, at the addresses the `links` above name:
 
 ```ts index.ts
 import tasks from "#app/pages/work/tasks";
@@ -204,12 +230,12 @@ function clientNames(): { id: string; name: string; defaultRateCents: number }[]
 `createInvoice` is called by the Create invoice button of the unbilled page
 with a client's unbilled time as lines. The app makes a draft invoice with
 `@elements/accounting-invoices`, marks each time entry with the invoice line
-that bills it, and returns the address of the invoice. `billToOf`,
+that bills it, and returns the invoice. The hook in the `configure` call
+above returns the invoice's id to the package. `billToOf`,
 `invoiceLineFor`, `dayAfter` and `today` are functions of the same file of
 `apps/services`.
 
 ```ts app/shared/work/invoicing.ts
-import config from "#config";
 import * as accountingInvoices from "@elements/accounting-invoices";
 import type { InvoiceWithLines } from "@elements/accounting-invoices/models";
 import * as workClients from "@elements/work-clients";
@@ -232,11 +258,6 @@ export function createInvoiceFromUnbilled(clientId: string, lines: UnbilledLine[
   }
 
   return invoice;
-}
-
-/** The page of an invoice in the business application. */
-export function invoicePath(invoiceId: string): string {
-  return `${config.accountingInvoices.path}/${invoiceId}`;
 }
 ```
 
@@ -309,8 +330,6 @@ configure(opts?: WorkTasksOptions, hooks?: WorkTasksHooks): void
 
 | Option | Type | Default | What it sets |
 |---|---|---|---|
-| `path` | `string` | `"/work"` | The path the app routes the pages under. Every link to a page of this package starts with it. |
-| `clientPath` | `string` | `"/clients"` | The path of the app's client pages. A client's name links to `${clientPath}/${clientId}`. |
 | `currency` | `string` | `"USD"` | The ISO 4217 code the pages format money in. |
 | `weekTargetMinutes` | `number` | `2400` | The minutes a person is expected to bill in a week. The time page shows utilization against it. |
 
@@ -320,7 +339,7 @@ configure(opts?: WorkTasksOptions, hooks?: WorkTasksHooks): void
 | `currentUserId` | `() => string \| null \| Promise<string \| null>` | The id of the person who is signed in. `logTime` logs time for that person, and the time page shows that person's week. |
 | `clients` | `() => ClientOption[] \| Promise<ClientOption[]>` | Every client that can be given work: `{ id, name, defaultRateCents }`. With no hook the pages show the first 8 characters of a client's id and the default rate is 0. |
 | `users` | `() => UserOption[] \| Promise<UserOption[]>` | The people a task can be assigned to: `{ id, name }`. |
-| `createInvoice` | `(clientId: string, lines: UnbilledLine[]) => string \| Promise<string>` | Creates an invoice from the lines, calls `markBilled` for each line's `entryIds`, and returns the URL of the invoice. With no hook the unbilled page has no Create invoice button. |
+| `createInvoice` | `(clientId: string, lines: UnbilledLine[]) => string \| Promise<string>` | Creates an invoice from the lines, calls `markBilled` for each line's `entryIds`, and returns the id of the invoice. The unbilled page then opens the address its `links.invoice` gives for that id. With no hook the unbilled page has no Create invoice button. |
 
 A hook may be async, as a function that reads the app's database is. The
 package awaits every hook before it uses the result, so an `authorize` hook
@@ -395,7 +414,7 @@ Unbilled time:
 - `unbilledLinesByClient(): Map<string, UnbilledLine[]>` returns every client's lines by the client's id, read in one query.
 - `markBilled(entryIds: string[], invoiceLineId: string): number` sets the invoice line on the entries and returns how many. It throws and writes nothing when an entry is missing, not billable or billed already.
 - `releaseBilled(invoiceLineIds: string[]): number` sets the entries of the invoice lines back to unbilled and returns how many.
-- `createInvoiceFor(clientId: string): string` (`@rpc`) calls the `createInvoice` hook with `unbilledLines(clientId)` and returns the hook's URL. It throws a `ValidationError` when the client has no unbilled time.
+- `createInvoiceFor(clientId: string): string` (`@rpc`) calls the `createInvoice` hook with `unbilledLines(clientId)` and returns the invoice id the hook returned. It throws a `ValidationError` when the client has no unbilled time.
 
 Numbers for a dashboard:
 
@@ -411,30 +430,47 @@ Helpers that also run in the browser, from `@elements/work-tasks/models`:
 `initials`, `taskStatusName`, `projectStatusName`, `taskStatusVariant` and
 `projectStatusVariant` (the `Badge` variant of a status), `isPastDue`,
 `pageNumber(value)` (the page a query string names, 1 for text that is no
-page), `lastPage(total, pageSize)` and `listUrl(path, filters, page)` (the
-address of a list with its filters and its page).
+page), `lastPage(total, pageSize)` and `listQuery(filters, page)` (the query
+string of a list with its filters and its page, such as `?client=a&page=3`,
+which a browser reads as a link to the page it is on).
 
 ## Pages
 
 The package has no router and no `<html>` page. Each page is a folder under
 `src/pages` with two files. `index.ts` exports the page's data type and a
-default `load(req, res)` function. `template.ehtml` exports one template that
-takes the data as its `data` attribute. The app writes a page of its own for
-each one it uses.
+default `load(req, res)` function, and the type of the page's `links`.
+`template.ehtml` exports one template that takes the data as its `data`
+attribute and the addresses the page links to as its `links` attribute. The
+app writes a page of its own for each one it uses.
 
 | Folder | Tag | Data type | Route in the app | Menu label | Icon | What `load` checks and reads |
 |---|---|---|---|---|---|---|
-| `tasks` | `<Tasks>` | `TasksData` | `/work/tasks` | Tasks | `list-checks` | `Read`. Query `client`, `project` (ids) and `assignee` (an id, or `me`). Query `view=list` and `page` for the table of every task. |
-| `task` | `<Task>` | `TaskData` | `/work/tasks/:id` | | | `Read`. `req.params.id`. Query `page`, the page of the task's time. Throws `NotFoundError` for an id that names no task. |
-| `projects` | `<Projects>` | `ProjectsData` | `/work/projects` | Projects | `folder` | `Read`. Query `client` (an id), `status` and `page`. |
-| `project` | `<Project>` | `ProjectData` | `/work/projects/:id` | | | `Read`. `req.params.id`. Throws `NotFoundError` for an id that names no project. |
-| `time` | `<Time>` | `TimeData` | `/work/time` | Time | `clock` | `Read`. Query `week`, any day of the week to show. |
-| `unbilled` | `<Unbilled>` | `UnbilledData` | `/work/unbilled` | Unbilled | `inbox` | `Bill`. |
+| `tasks` | `<Tasks>` | `TasksData` | `/b/work/tasks` | Tasks | `list-checks` | `Read`. Query `client`, `project` (ids) and `assignee` (an id, or `me`). Query `view=list` and `page` for the table of every task. |
+| `task` | `<Task>` | `TaskData` | `/b/work/tasks/:id` | | | `Read`. `req.params.id`. Query `page`, the page of the task's time. Throws `NotFoundError` for an id that names no task. |
+| `projects` | `<Projects>` | `ProjectsData` | `/b/work/projects` | Projects | `folder` | `Read`. Query `client` (an id), `status` and `page`. |
+| `project` | `<Project>` | `ProjectData` | `/b/work/projects/:id` | | | `Read`. `req.params.id`. Throws `NotFoundError` for an id that names no project. |
+| `time` | `<Time>` | `TimeData` | `/b/work/time` | Time | `clock` | `Read`. Query `week`, any day of the week to show. |
+| `unbilled` | `<Unbilled>` | `UnbilledData` | `/b/work/unbilled` | Unbilled | `inbox` | `Bill`. |
 
-The icon names are `@elements/ui` icon names. The paths are the ones the
-links in the pages use: `${path}/tasks`, `${path}/tasks/:id`,
-`${path}/projects`, `${path}/projects/:id`, `${path}/time` and
-`${path}/unbilled`.
+The icon names are `@elements/ui` icon names. The routes are the ones
+`apps/services` uses. The package does not know them: the app's `index.ts`
+routes each page, and the app's template passes each page its `links`. The
+`task` page and the `project` page read `req.params.id`, so their routes end
+in `:id`.
+
+| Tag | Links type | Members |
+|---|---|---|
+| `<Tasks>` | `TasksLinks` | `task: (id: string) => string`, `project: (id: string) => string`, `client: (id: string) => string` |
+| `<Task>` | `TaskLinks` | `tasks: string`, `project: (id: string) => string`, `client: (id: string) => string` |
+| `<Projects>` | `ProjectsLinks` | `project: (id: string) => string`, `client: (id: string) => string` |
+| `<Project>` | `ProjectLinks` | `projects: string`, `task: (id: string) => string`, `client: (id: string) => string` |
+| `<Time>` | `TimeLinks` | `task: (id: string) => string` |
+| `<Unbilled>` | `UnbilledLinks` | `task: (id: string) => string`, `project: (id: string) => string`, `client: (id: string) => string`, `invoice: (id: string) => string` |
+
+`task` and `project` are the app's routes of this package's task page and
+project page. `tasks` and `projects` are the routes of the tasks page and the
+projects page, which a back link opens. `client` and `invoice` are pages of
+the app that this package does not have.
 
 Each page starts with a `PageHeader` from `@elements/ui`, and its `<h1>` is
 the `title` that `load` returns. The filters of the tasks and projects pages
@@ -451,4 +487,8 @@ Two smaller templates are exported for an app's own pages:
 `@elements/work-tasks/templates/task-board` (`<TaskBoard>`, the three columns
 with the quick add) and `@elements/work-tasks/templates/time-list`
 (`<TimeList>`, a table of time entries with no card around it. Put it in a
-`TableFrame`, which draws the empty state and the pages).
+`TableFrame`, which draws the empty state and the pages). `<TaskBoard>` takes
+a required `taskHref: (id: string) => string`, the address of one task's
+page, and each card's title links to it. `<TimeList>` takes the same
+`taskHref` as an option, and with it the table has a Task column whose cells
+link to each entry's task.

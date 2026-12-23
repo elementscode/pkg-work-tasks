@@ -1,5 +1,5 @@
 import "./style.css";
-import type { TasksData, TasksFilter, TasksView } from "./index";
+import type { TasksData, TasksFilter, TasksLinks, TasksView } from "./index";
 import { Badge } from "@elements/ui/badge";
 import { Button, ButtonLink } from "@elements/ui/button";
 import { NativeSelect } from "@elements/ui/native-select";
@@ -18,7 +18,7 @@ import {
   formatDay,
   formatHours,
   isPastDue,
-  listUrl,
+  listQuery,
   taskStatusName,
   taskStatusVariant,
   userName,
@@ -57,12 +57,12 @@ function assigneeChoices(users: UserOption[], currentUserId: string | null): Cho
 }
 
 /**
- * The address of the tasks page with a filter, which a link can open. The
- * board and page 1 are left out of the address.
+ * The query string of the tasks page with a filter, as a link relative to
+ * the tasks page: `?view=list&client=...`. The board and page 1 are left
+ * out.
  */
-export function tasksUrl(path: string, filter: TasksFilter, view: TasksView = "board", page: number = 1): string {
-  return listUrl(
-    `${path}/tasks`,
+export function tasksQuery(filter: TasksFilter, view: TasksView = "board", page: number = 1): string {
+  return listQuery(
     {
       view: view === "list" ? "list" : "",
       client: filter.client,
@@ -129,22 +129,23 @@ function summary(data: TasksData): string {
 /**
  * The content of the tasks page: the filters, then the board with its
  * quick add, or with `view=list` a table of every task, one page at a time.
- * data is what the page's load function returns.
+ * data is what the page's load function returns. links is where the app
+ * routes the page of a task, of a project and of a client.
  */
-<Tasks (data: TasksData)>
+<Tasks (data: TasksData, links: TasksLinks)>
   <div class="work-tasks-tasks stack is-lg" oninsert={() => reloadWhenStale()}>
     <PageHeader label="Work" title={data.title}>
       <Tabs value={data.view}>
         <TabsList label="View">
-          <TabsTriggerLink value="board" href={tasksUrl(data.path, data.filter, "board")}>Board</TabsTriggerLink>
-          <TabsTriggerLink value="list" href={tasksUrl(data.path, data.filter, "list")}>List</TabsTriggerLink>
+          <TabsTriggerLink value="board" href={tasksQuery(data.filter, "board")}>Board</TabsTriggerLink>
+          <TabsTriggerLink value="list" href={tasksQuery(data.filter, "list")}>List</TabsTriggerLink>
         </TabsList>
       </Tabs>
     </PageHeader>
 
     <ToolbarForm
       id={LIST_ID}
-      action={`${data.path}/tasks#${LIST_ID}`}
+      action={`#${LIST_ID}`}
       label="Filter tasks"
       summary={summary(data)}
     >
@@ -177,7 +178,7 @@ function summary(data: TasksData): string {
       <ButtonLink
         slot="actions"
         variant="ghost"
-        href={`${tasksUrl(data.path, NO_FILTER, data.view)}#${LIST_ID}`}
+        href={`${tasksQuery(NO_FILTER, data.view)}#${LIST_ID}`}
         disabled={!isFiltered(data.filter)}
       >
         Clear filters
@@ -191,7 +192,7 @@ function summary(data: TasksData): string {
       clients={data.clients}
       users={data.users}
       projects={data.projects}
-      path={data.path}
+      taskHref={links.task}
       today={data.today}
       canManage={data.canManage}
       defaultClientId={data.filter.client}
@@ -204,7 +205,7 @@ function summary(data: TasksData): string {
       page={data.page}
       pageSize={data.pageSize}
       total={data.total}
-      href={(page: number) => `${tasksUrl(data.path, data.filter, "list", page)}#${LIST_ID}`}
+      href={(page: number) => `${tasksQuery(data.filter, "list", page)}#${LIST_ID}`}
       filtered={isFiltered(data.filter)}
     >
       <Table label="Tasks">
@@ -223,13 +224,13 @@ function summary(data: TasksData): string {
           <tbody>
             <tr e:for={task of data.tasks}>
               <TableCell wrap class="work-tasks-tasks-title">
-                <a class="link-action" href={`${data.path}/tasks/${task.id}`}>{task.title}</a>
+                <a class="link-action" href={links.task(task.id)}>{task.title}</a>
               </TableCell>
               <TableCell wrap>
-                <a href={`${data.clientPath}/${task.clientId}`}>{clientName(data.clients, task.clientId)}</a>
+                <a href={links.client(task.clientId)}>{clientName(data.clients, task.clientId)}</a>
               </TableCell>
               <TableCell wrap>
-                <a e:if={task.projectId !== null} href={`${data.path}/projects/${task.projectId}`}>
+                <a e:if={task.projectId !== null} href={links.project(task.projectId ?? "")}>
                   {task.projectName}
                 </a>
               </TableCell>

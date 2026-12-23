@@ -1,6 +1,6 @@
 import { Request, Response } from "@elements/app";
 import { isId } from "../../checks";
-import { authorize, currentUser, workTasksOptions } from "../../configure";
+import { authorize, currentUser } from "../../configure";
 import {
   ClientOption,
   ProjectOption,
@@ -44,13 +44,10 @@ export interface TasksFilter {
 
 /**
  * What the tasks page shows. title is the page's title, for the app's
- * <title>. path is the work path from the app's config, and the links in
- * the page start with it.
+ * <title>.
  */
 export interface TasksData {
   title: string;
-  path: string;
-  clientPath: string;
   today: string;
   view: TasksView;
   clients: ClientOption[];
@@ -77,6 +74,21 @@ export interface TasksData {
   currentUserId: string | null;
 }
 
+/**
+ * The addresses the tasks page links to. The app's page passes them to the
+ * template as `links`.
+ */
+export interface TasksLinks {
+  /** The page of one task. */
+  task: (id: string) => string;
+
+  /** The page of one project. */
+  project: (id: string) => string;
+
+  /** The app's page of one client. */
+  client: (id: string) => string;
+}
+
 function idOrNone(value: unknown): string {
   return isId(value) ? value : "";
 }
@@ -93,7 +105,6 @@ function idOrNone(value: unknown): string {
 export default function load(req: Request, res: Response): TasksData {
   authorize(WorkTasksAction.Read);
 
-  const options = workTasksOptions();
   const context = pageContext();
   const me = currentUser();
   const query = req.query ?? {};
@@ -139,8 +150,6 @@ export default function load(req: Request, res: Response): TasksData {
 
   return {
     title: "Tasks",
-    path: options.path,
-    clientPath: options.clientPath,
     today: localDay(new Date()),
     view,
     clients: context.clients,

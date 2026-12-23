@@ -160,7 +160,7 @@ test("unbilled", () => {
     );
 
     invalid(() => markBilled([made.homeTwo.id, NO_ID], LINE_TWO), `No time entry has the id ${NO_ID}.`);
-    invalid(() => markBilled([made.homeTwo.id], "line 2"), "An invoice line needs an id.");
+    invalid(() => markBilled([made.homeTwo.id], "line 2"), "An invoice line needs an id, a UUID.");
 
     equal(listTimeEntries().filter((each) => each.invoiceLineId !== null).map((each) => each.id), [made.homeOne.id]);
   });
@@ -180,7 +180,7 @@ test("unbilled", () => {
     equal(markBilled([made.homeOne.id], LINE_TWO), 1);
   });
 
-  test("createInvoiceFor gives the client's unbilled lines to the hook and returns its url", () => {
+  test("createInvoiceFor gives the client's unbilled lines to the hook and returns the invoice id it gave", () => {
     const given: { clientId: string; lines: UnbilledLine[] }[] = [];
 
     setUp({
@@ -191,13 +191,13 @@ test("unbilled", () => {
           markBilled(line.entryIds, LINE_ONE);
         }
 
-        return "/invoices/INV-0007";
+        return "INV-0007";
       },
     });
 
     work();
 
-    equal(createInvoiceFor(NORTHWIND.id), "/invoices/INV-0007");
+    equal(createInvoiceFor(NORTHWIND.id), "INV-0007");
     equal(given.length, 1);
     equal(given[0].clientId, NORTHWIND.id);
     equal(given[0].lines.map((line) => line.amountCents), [24000]);
@@ -220,7 +220,7 @@ test("unbilled", () => {
     equal(listTimeEntries().filter((each) => each.invoiceLineId !== null), []);
   });
 
-  test("an async createInvoice hook is awaited: its url is returned, and its rejection rolls back", () => {
+  test("an async createInvoice hook is awaited: its invoice id is returned, and its rejection rolls back", () => {
     setUp({
       createInvoice: async (clientId, lines) => {
         for (const line of lines) {
@@ -231,13 +231,13 @@ test("unbilled", () => {
           throw new ValidationError("The client has no billing address.");
         }
 
-        return "/invoices/INV-0009";
+        return "INV-0009";
       },
     });
 
     work();
 
-    equal(createInvoiceFor(NORTHWIND.id), "/invoices/INV-0009");
+    equal(createInvoiceFor(NORTHWIND.id), "INV-0009");
     invalid(() => createInvoiceFor(HARBOR.id), "The client has no billing address.");
     equal(unbilledByClient().map((each) => each.clientId), [HARBOR.id]);
     equal(listTimeEntries({ clientId: HARBOR.id }).filter((each) => each.invoiceLineId !== null), []);
@@ -248,7 +248,7 @@ test("unbilled", () => {
       createInvoice: (clientId, lines) => {
         markBilled(lines[0].entryIds, LINE_ONE);
 
-        return "/invoices/INV-0008";
+        return "INV-0008";
       },
     });
 

@@ -1,5 +1,5 @@
 import "./style.css";
-import type { ProjectsData, ProjectsFilter } from "./index";
+import type { ProjectsData, ProjectsFilter, ProjectsLinks } from "./index";
 import { Badge } from "@elements/ui/badge";
 import { Button, ButtonLink } from "@elements/ui/button";
 import { Card, CardContent } from "@elements/ui/card";
@@ -19,7 +19,7 @@ import {
   clientName,
   formatCents,
   formatHours,
-  listUrl,
+  listQuery,
   parseDollars,
   projectStatusName,
   projectStatusVariant,
@@ -57,11 +57,12 @@ function clientChoices(clients: ClientOption[], first: string): Choice[] {
 }
 
 /**
- * The address of the projects page with a filter and a page, which a link
- * can open. Page 1 is left out of the address.
+ * The query string of the projects page with a filter and a page, as a
+ * link relative to the projects page: `?status=active&page=2`. Page 1 is
+ * left out.
  */
-export function projectsUrl(path: string, filter: ProjectsFilter, page: number = 1): string {
-  return listUrl(`${path}/projects`, { client: filter.client, status: filter.status }, page);
+export function projectsQuery(filter: ProjectsFilter, page: number = 1): string {
+  return listQuery({ client: filter.client, status: filter.status }, page);
 }
 
 /* A filter that changes asks for the list again with the filters in its
@@ -159,10 +160,12 @@ function onAdd(data: ProjectsData, form: ProjectForm): void {
  * The content of the projects page: a form that adds a project, the
  * filters, and one page of projects, each with its open tasks, hours and
  * budget used. The filters and the page are in the address. data is what
- * the page's load function returns.
+ * the page's load function returns. links is where the app routes the
+ * page of a project and of a client.
  */
 <Projects (
   data: ProjectsData,
+  links: ProjectsLinks,
   private form: ProjectForm = {
     clientId: data.filter.client,
     name: "",
@@ -219,14 +222,14 @@ function onAdd(data: ProjectsData, form: ProjectForm): void {
       page={data.page}
       pageSize={data.pageSize}
       total={data.total}
-      href={(page: number) => `${projectsUrl(data.path, data.filter, page)}#${LIST_ID}`}
+      href={(page: number) => `${projectsQuery(data.filter, page)}#${LIST_ID}`}
       filtered={isFiltered(data.filter)}
       emptyTitle="No projects here yet"
       emptyDescription="A project groups a client's tasks and can carry a budget."
     >
       <ToolbarForm
         slot="toolbar"
-        action={`${data.path}/projects#${LIST_ID}`}
+        action={`#${LIST_ID}`}
         label="Filter projects"
         summary={projectCount(data.total)}
       >
@@ -249,7 +252,7 @@ function onAdd(data: ProjectsData, form: ProjectForm): void {
         <ButtonLink
           slot="actions"
           variant="ghost"
-          href={`${data.path}/projects#${LIST_ID}`}
+          href={`?#${LIST_ID}`}
           disabled={!isFiltered(data.filter)}
         >
           Clear filters
@@ -272,10 +275,10 @@ function onAdd(data: ProjectsData, form: ProjectForm): void {
           <tbody>
             <tr e:for={project of data.projects}>
               <TableCell wrap>
-                <a class="link-action" href={`${data.path}/projects/${project.id}`}>{project.name}</a>
+                <a class="link-action" href={links.project(project.id)}>{project.name}</a>
               </TableCell>
               <TableCell>
-                <a href={`${data.clientPath}/${project.clientId}`}>{clientName(data.clients, project.clientId)}</a>
+                <a href={links.client(project.clientId)}>{clientName(data.clients, project.clientId)}</a>
               </TableCell>
               <TableCell>
                 <Badge variant={projectStatusVariant(project.status)}>{projectStatusName(project.status)}</Badge>

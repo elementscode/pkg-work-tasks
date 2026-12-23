@@ -10,13 +10,10 @@ export interface UnbilledRow extends UnbilledClient {
 
 /**
  * What the unbilled page shows. title is the page's title, for the app's
- * <title>. path is the work path from the app's config, and the links in
- * the page start with it.
+ * <title>.
  */
 export interface UnbilledData {
   title: string;
-  path: string;
-  clientPath: string;
   currency: string;
   today: string;
   clients: ClientOption[];
@@ -26,6 +23,27 @@ export interface UnbilledData {
 
   /** Whether the app passed a createInvoice hook. Without one the page has no action. */
   canCreateInvoice: boolean;
+}
+
+/**
+ * The addresses the unbilled page links to. The app's page passes them to
+ * the template as `links`.
+ */
+export interface UnbilledLinks {
+  /** The page of one task. */
+  task: (id: string) => string;
+
+  /** The page of one project. */
+  project: (id: string) => string;
+
+  /** The app's page of one client. */
+  client: (id: string) => string;
+
+  /**
+   * The app's page of one invoice. The page opens it with the id the app's
+   * createInvoice hook returned, after Create invoice.
+   */
+  invoice: (id: string) => string;
 }
 
 /**
@@ -48,8 +66,6 @@ export default function load(req: Request, res: Response): UnbilledData {
 
   return {
     title: "Unbilled",
-    path: options.path,
-    clientPath: options.clientPath,
     currency: options.currency,
     today: localDay(new Date()),
     clients: clientOptions(),

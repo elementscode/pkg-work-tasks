@@ -14,7 +14,7 @@ import {
   isDay,
   isPastDue,
   lastPage,
-  listUrl,
+  listQuery,
   pageNumber,
   parseDollars,
   parseHours,
@@ -114,10 +114,10 @@ test("models", () => {
     equal(Object.values(ProjectStatus).map(projectStatusName), ["Active", "On hold", "Done"]);
   });
 
-  test("a list's address has its filters and its page, and a page is a whole number from 1", () => {
-    equal(listUrl("/w/tasks", {}), "/w/tasks");
-    equal(listUrl("/w/tasks", { client: "", status: "on hold" }, 1), "/w/tasks?status=on%20hold");
-    equal(listUrl("/w/tasks", { client: "a" }, 3), "/w/tasks?client=a&page=3");
+  test("a list's query has its filters and its page, and a page is a whole number from 1", () => {
+    equal(listQuery({}), "?");
+    equal(listQuery({ client: "", status: "on hold" }, 1), "?status=on%20hold");
+    equal(listQuery({ client: "a" }, 3), "?client=a&page=3");
     equal(["2", "2.9", "0", "-1", "x", ""].map(pageNumber), [2, 2, 1, 1, 1, 1]);
     equal(pageNumber(undefined), 1);
     equal([lastPage(0, 50), lastPage(50, 50), lastPage(51, 50)], [1, 1, 2]);

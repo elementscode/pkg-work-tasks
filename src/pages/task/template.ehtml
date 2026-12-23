@@ -1,5 +1,5 @@
 import "./style.css";
-import type { TaskData } from "./index";
+import type { TaskData, TaskLinks } from "./index";
 import { Badge } from "@elements/ui/badge";
 import { Button } from "@elements/ui/button";
 import { Card, CardContent } from "@elements/ui/card";
@@ -24,7 +24,7 @@ import {
   dollarsText,
   entryCents,
   formatHours,
-  listUrl,
+  listQuery,
   parseDollars,
   parseHours,
   taskStatusName,
@@ -210,18 +210,15 @@ function timeTitle(task: TaskWithTotals): string {
   return `Time · ${formatHours(task.minutes)}`;
 }
 
-/** The address of a page of the task's time. Page 1 is the task's own address. */
-export function taskUrl(path: string, taskId: string, page: number = 1): string {
-  return listUrl(`${path}/tasks/${taskId}`, {}, page);
-}
-
 /**
  * The content of the page of one task: its details in a form, a form that
  * logs time, and one page of its time. data is what the page's load
- * function returns.
+ * function returns. links is where the app routes the tasks page, the page
+ * of a project and the page of a client.
  */
 <Task (
   data: TaskData,
+  links: TaskLinks,
   private form: TaskForm = formOf(data.task),
   private save: SaveState = {
     said: "",
@@ -239,14 +236,14 @@ export function taskUrl(path: string, taskId: string, page: number = 1): string 
   },
 )>
   <div class="work-tasks-task stack is-lg" oninsert={() => reloadWhenStale()}>
-    <PageHeader title={data.task.title} backHref={`${data.path}/tasks`} backText="Tasks">
+    <PageHeader title={data.task.title} backHref={links.tasks} backText="Tasks">
       <Badge slot="badge" variant={taskStatusVariant(data.task.status)}>{taskStatusName(data.task.status)}</Badge>
 
       <p slot="description">
-        <a href={`${data.clientPath}/${data.task.clientId}`}>{clientName(data.clients, data.task.clientId)}</a>
+        <a href={links.client(data.task.clientId)}>{clientName(data.clients, data.task.clientId)}</a>
         <span e:if={data.task.projectId !== null}>
           ·
-          <a href={`${data.path}/projects/${data.task.projectId}`}>{data.task.projectName}</a>
+          <a href={links.project(data.task.projectId ?? "")}>{data.task.projectName}</a>
         </span>
       </p>
     </PageHeader>
@@ -323,7 +320,7 @@ export function taskUrl(path: string, taskId: string, page: number = 1): string 
         page={data.page}
         pageSize={data.pageSize}
         total={data.entryTotal}
-        href={(page: number) => `${taskUrl(data.path, data.task.id, page)}#${TIME_ID}`}
+        href={(page: number) => `${listQuery({}, page)}#${TIME_ID}`}
         emptyTitle="No time is logged on this task yet."
       >
         <form
@@ -359,7 +356,6 @@ export function taskUrl(path: string, taskId: string, page: number = 1): string 
         <TimeList
           entries={data.entries}
           users={data.users}
-          path={data.path}
           currency={data.currency}
           canBill={data.canBill}
           label="Time on this task"
