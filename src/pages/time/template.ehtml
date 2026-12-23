@@ -1,5 +1,12 @@
 import "./style.css";
 import type { TimeData, TimeTask } from "./index";
+import { flush } from "@elements/app";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogFooter,
+} from "@elements/ui/alert-dialog";
 import { Badge } from "@elements/ui/badge";
 import { Button, ButtonLink } from "@elements/ui/button";
 import { Empty } from "@elements/ui/empty";
@@ -25,6 +32,7 @@ import {
   hoursText,
   parseHours,
 } from "../../models";
+import { focusQuietly, markChanged, reloadWhenStale } from "../../browser";
 import { deleteTimeEntry, logTime, updateTimeEntry } from "../../time";
 
 interface Choice {
@@ -48,6 +56,18 @@ interface TimeEdit {
   hours: string;
   note: string;
   error: string;
+}
+
+/**
+ * The entry a person asked to remove, while the page asks whether to. focus
+ * is the selector of what takes the focus when the dialog closes, and empty
+ * gives it back to the button that opened the dialog.
+ */
+interface TimeRemoval {
+  open: boolean;
+  entry: TimeEntryRow | null;
+  removing: boolean;
+  focus: string;
 }
 
 const DAYS = [0, 1, 2, 3, 4, 5, 6];
@@ -181,6 +201,7 @@ function onAdd(data: TimeData, draft: TimeDraft, edit: TimeEdit): void {
 
     draft.hours = "";
     draft.note = "";
+    markChanged();
   } catch (err) {
     edit.error = (err as Error).message;
   }
@@ -195,9 +216,29 @@ function onEdit(edit: TimeEdit, entry: TimeEntryRow): void {
   edit.error = "";
 }
 
-function onCancel(edit: TimeEdit): void {
+/* Closes the form of the entry being changed. The form's buttons go with
+   it, so the focus goes to the button that opened the form. */
+function closeEdit(edit: TimeEdit): void {
+  const id = edit.id;
+
   edit.id = "";
+  flush();
+  focusQuietly(`[data-work-time-edit="${id}"]`);
+}
+
+function onCancel(edit: TimeEdit): void {
   edit.error = "";
+  closeEdit(edit);
+}
+
+/* Escape leaves the form of the entry being changed, as Cancel does. */
+function onEditKeyDown(event: KeyboardEvent, edit: TimeEdit): void {
+  if (event.key !== "Escape") {
+    return;
+  }
+
+  event.preventDefault();
+  onCancel(edit);
 }
 
 /* Saves the hours and the note of the entry being changed. */
@@ -216,16 +257,70 @@ function onSave(entry: TimeEntryRow, edit: TimeEdit): void {
     entry.minutes = saved.minutes;
     entry.note = saved.note;
     entry.amountCents = entryCents(saved.minutes, saved.rateCents);
-    edit.id = "";
     edit.error = "";
+    markChanged();
+    closeEdit(edit);
   } catch (err) {
     edit.error = (err as Error).message;
   }
 }
 
-function onRemove(data: TimeData, entry: TimeEntryRow, edit: TimeEdit): void {
+/* Asks before an entry is removed. */
+function onAskRemove(removal: TimeRemoval, entry: TimeEntryRow): void {
+  removal.entry = entry;
+  removal.focus = "";
+  removal.open = true;
+}
+
+function removalTitle(removal: TimeRemoval): string {
+  if (removal.entry === null) {
+    return "";
+  }
+
+  return `Remove ${formatHours(removal.entry.minutes)} on ${removal.entry.taskTitle}?`;
+}
+
+function removalText(removal: TimeRemoval): string {
+  if (removal.entry === null) {
+    return "";
+  }
+
+  return `Logged on ${formatDay(removal.entry.workedOn)}. A removed entry cannot be restored.`;
+}
+
+/* What takes the focus once an entry is gone: the Remove button of the
+   entry after it, else of the one before it, else the Hours field of the
+   row that adds time. */
+function focusAfterRemove(id: string): string {
+  const buttons = Array.from(document.querySelectorAll<HTMLElement>("[data-work-time-remove]"));
+  const at = buttons.findIndex((button) => button.dataset.workTimeRemove === id);
+  const next = at === -1 ? undefined : buttons[at + 1] ?? buttons[at - 1];
+
+  if (next) {
+    return `[data-work-time-remove="${next.dataset.workTimeRemove}"]`;
+  }
+
+  return `.work-tasks-time-add input[name="hours"]`;
+}
+
+/* Removes the entry the person confirmed. The dialog stays open, its
+   button showing the work, until the entry is gone, and then gives the
+   focus to the control beside where the entry was. */
+function onRemove(event: MouseEvent, data: TimeData, removal: TimeRemoval, edit: TimeEdit): void {
+  const entry = removal.entry;
+
+  event.preventDefault();
+
+  if (entry === null || removal.removing) {
+    return;
+  }
+
+  removal.removing = true;
+
   try {
     deleteTimeEntry(entry.id);
+
+    removal.focus = focusAfterRemove(entry.id);
 
     const at = data.entries.findIndex((each) => each.id === entry.id);
 
@@ -234,9 +329,13 @@ function onRemove(data: TimeData, entry: TimeEntryRow, edit: TimeEdit): void {
     }
 
     edit.error = "";
+    markChanged();
   } catch (err) {
     edit.error = (err as Error).message;
   }
+
+  removal.removing = false;
+  removal.open = false;
 }
 
 /**
@@ -259,8 +358,14 @@ function onRemove(data: TimeData, entry: TimeEntryRow, edit: TimeEdit): void {
     note: "",
     error: "",
   },
+  private removal: TimeRemoval = {
+    open: false,
+    entry: null,
+    removing: false,
+    focus: "",
+  },
 )>
-  <div class="work-tasks-time stack is-lg">
+  <div class="work-tasks-time stack is-lg" oninsert={() => reloadWhenStale()}>
     <PageHeader label="Work" title={data.title} description={weekLabel(data)}>
       <ButtonLink slot="actions" href={weekUrl(data.path, addDays(data.weekStartsOn, -7))}>
         <Icon name="chevron-left" />
@@ -316,7 +421,7 @@ function onRemove(data: TimeData, entry: TimeEntryRow, edit: TimeEdit): void {
           class="work-tasks-time-add"
           onsubmit={() => onAdd(data, draft, edit)}
         >
-          <Field label="Task" class="work-tasks-time-add-task" reserveError={false}>
+          <Field label="Task" class="work-tasks-time-add-task">
             <NativeSelect
               name="taskId"
               value={draft.taskId}
@@ -327,7 +432,7 @@ function onRemove(data: TimeData, entry: TimeEntryRow, edit: TimeEdit): void {
             />
           </Field>
 
-          <Field label="Day" class="work-tasks-time-add-day" reserveError={false}>
+          <Field label="Day" class="work-tasks-time-add-day">
             <Input
               type="date"
               name="workedOn"
@@ -338,11 +443,11 @@ function onRemove(data: TimeData, entry: TimeEntryRow, edit: TimeEdit): void {
             />
           </Field>
 
-          <Field label="Hours" class="work-tasks-time-add-hours" reserveError={false}>
+          <Field label="Hours" class="work-tasks-time-add-hours">
             <Input name="hours" value={draft.hours} placeholder="1.5" inputmode="decimal" required />
           </Field>
 
-          <Field label="Note" class="work-tasks-time-add-note" reserveError={false}>
+          <Field label="Note" class="work-tasks-time-add-note">
             <Input name="note" value={draft.note} placeholder="What was done" />
           </Field>
 
@@ -378,6 +483,7 @@ function onRemove(data: TimeData, entry: TimeEntryRow, edit: TimeEdit): void {
                   e:if={edit.id === entry.id}
                   class="work-tasks-time-entry-edit"
                   onsubmit={() => onSave(entry, edit)}
+                  onkeydown={(event: KeyboardEvent) => onEditKeyDown(event, edit)}
                 >
                   <span class="work-tasks-time-entry-task">{entryLabel(data.clients, entry)}</span>
                   <Input name="hours" size="sm" value={edit.hours} aria-label="Hours" inputmode="decimal" autoFocus />
@@ -413,6 +519,7 @@ function onRemove(data: TimeData, entry: TimeEntryRow, edit: TimeEdit): void {
                         size="xs"
                         icon
                         label={editLabel(entry)}
+                        data-work-time-edit={entry.id}
                         onclick={() => onEdit(edit, entry)}
                       >
                         <Icon name="pencil" />
@@ -424,7 +531,8 @@ function onRemove(data: TimeData, entry: TimeEntryRow, edit: TimeEdit): void {
                         size="xs"
                         icon
                         label={removeLabel(entry)}
-                        onclick={() => onRemove(data, entry, edit)}
+                        data-work-time-remove={entry.id}
+                        onclick={() => onAskRemove(removal, entry)}
                       >
                         <Icon name="trash" />
                       </Button>
@@ -441,6 +549,24 @@ function onRemove(data: TimeData, entry: TimeEntryRow, edit: TimeEdit): void {
           </section>
         </div>
       </div>
+
+      <AlertDialog
+        open={removal.open}
+        title={removalTitle(removal)}
+        description={removalText(removal)}
+        finalFocus={removal.focus}
+      >
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            variant="danger"
+            loading={removal.removing}
+            onclick={(event: MouseEvent) => onRemove(event, data, removal, edit)}
+          >
+            Remove
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialog>
     </div>
   </div>
 </Time>

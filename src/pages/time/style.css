@@ -15,6 +15,13 @@
     gap: var(--space-3);
   }
 
+  /* Each field holds a line under its control for its message. The button
+     stands on the controls' line, over that held line, so a message moves
+     neither the button nor a field. */
+  .work-tasks-time-add > button {
+    margin-block-end: calc(var(--leading-snug) * var(--text-caption) + var(--space-2));
+  }
+
   .work-tasks-time-add-task {
     flex: 2 1 16rem;
     min-width: 0;
