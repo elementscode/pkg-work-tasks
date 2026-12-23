@@ -1,7 +1,7 @@
 import { ValidationError, db, sql } from "@elements/app";
 import { checkedDay, checkedId } from "./checks";
 import { entryCentsSql } from "./columns";
-import { authorize, settle, workTasksHooks } from "./configure";
+import { authorize, canCreateInvoice, createInvoice } from "./configure";
 import { MinutesSplit, UnbilledClient, UnbilledLine, UnbilledTotals, WeekHours, WorkTasksAction, weekStart } from "./models";
 
 /**
@@ -163,9 +163,7 @@ export function releaseBilled(invoiceLineIds: string[]): number {
 export function createInvoiceFor(clientId: string): string {
   authorize(WorkTasksAction.Bill);
 
-  const createInvoice = workTasksHooks().createInvoice;
-
-  if (!createInvoice) {
+  if (!canCreateInvoice()) {
     throw new ValidationError("This app has no createInvoice hook, so it cannot create an invoice from time.");
   }
 
@@ -176,7 +174,7 @@ export function createInvoiceFor(clientId: string): string {
       throw new ValidationError("This client has no unbilled time to invoice.");
     }
 
-    const url = settle(createInvoice(clientId, lines));
+    const url = createInvoice(clientId, lines);
     const entryIds = lines.flatMap((line) => line.entryIds);
 
     const left = db.query<{ id: string }>`

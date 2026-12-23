@@ -1,5 +1,5 @@
 import { Request, Response } from "@elements/app";
-import { authorize, clientOptions, workTasksHooks, workTasksOptions } from "../../configure";
+import { authorize, canCreateInvoice, clientOptions, workTasksOptions } from "../../configure";
 import { ClientOption, UnbilledClient, UnbilledLine, WorkTasksAction, localDay } from "../../models";
 import { unbilledByClient, unbilledLines } from "../../unbilled";
 
@@ -54,6 +54,6 @@ export default function load(req: Request, res: Response): UnbilledData {
     today: localDay(new Date()),
     clients: clientOptions(),
     rows,
-    canCreateInvoice: workTasksHooks().createInvoice !== undefined,
+    canCreateInvoice: canCreateInvoice(),
   };
 }

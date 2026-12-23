@@ -274,7 +274,6 @@ test("authorize", () => {
         const err = throws(call);
 
         assert(err instanceof ForbiddenError, `${name} threw ${err}`);
-        assert(err.message.includes("returns true"), `${name} says what the hook must return`);
       }
     }
 

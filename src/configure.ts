@@ -89,25 +89,24 @@ export function workTasksOptions(): Required<WorkTasksOptions> {
   return options;
 }
 
-/** @server */
-export function workTasksHooks(): WorkTasksHooks {
-  return hooks;
-}
-
 /**
  * Throws unless the app's `authorize` hook returns true for the action.
  * The package decides: no hook, false, nothing or any other answer is a
  * ForbiddenError. An error the hook throws is thrown on unchanged.
  *
+ * The build awaits the call, because the hook may read the app's database.
+ *
  * @server
+ * @redirect to=authorizeAsync
  */
 export function authorize(action: WorkTasksAction): void {
-  // The hook may read the app's database, and then it returns a promise. It
-  // is settled here, so its answer is known before the caller goes on.
-  if (settle(hooks.authorize?.(action)) !== true) {
-    throw new ForbiddenError(
-      "@elements/work-tasks: pass an authorize function that returns true to workTasks.configure() to allow access.",
-    );
+  throw new Error("@elements/work-tasks: authorize() is called through authorizeAsync().");
+}
+
+/** @server */
+export async function authorizeAsync(action: WorkTasksAction): Promise<void> {
+  if (!hooks.authorize || (await hooks.authorize(action)) !== true) {
+    throw new ForbiddenError();
   }
 }
 
@@ -116,11 +115,20 @@ export function authorize(action: WorkTasksAction): void {
  * asks it to decide what to show, such as rates and dollar amounts for the
  * Bill action, after its own action was authorized. Only true is yes.
  *
+ * A hook that throws a ForbiddenError also answers no, and any other error
+ * it throws is thrown on unchanged.
+ *
  * @server
+ * @redirect to=allowedAsync
  */
 export function allowed(action: WorkTasksAction): boolean {
+  throw new Error("@elements/work-tasks: allowed() is called through allowedAsync().");
+}
+
+/** @server */
+export async function allowedAsync(action: WorkTasksAction): Promise<boolean> {
   try {
-    authorize(action);
+    await authorizeAsync(action);
 
     return true;
   } catch (err) {
@@ -133,43 +141,85 @@ export function allowed(action: WorkTasksAction): boolean {
 }
 
 /**
- * Returns the value of a hook that may be async. The build awaits this
- * call, so the functions that call hooks are written like the rest of the
- * package, without `await`.
- *
- * @redirect to=settleAsync
- */
-export function settle<T>(value: T | Promise<T>): T {
-  return value as T;
-}
-
-export async function settleAsync<T>(value: T | Promise<T>): Promise<T> {
-  return await value;
-}
-
-/**
  * The clients from the app's hook, or none with no hook.
  *
  * @server
+ * @redirect to=clientOptionsAsync
  */
 export function clientOptions(): ClientOption[] {
-  return hooks.clients ? settle(hooks.clients()) : [];
+  throw new Error("@elements/work-tasks: clientOptions() is called through clientOptionsAsync().");
+}
+
+/** @server */
+export async function clientOptionsAsync(): Promise<ClientOption[]> {
+  return hooks.clients ? await hooks.clients() : [];
 }
 
 /**
  * The people from the app's hook, or none with no hook.
  *
  * @server
+ * @redirect to=userOptionsAsync
  */
 export function userOptions(): UserOption[] {
-  return hooks.users ? settle(hooks.users()) : [];
+  throw new Error("@elements/work-tasks: userOptions() is called through userOptionsAsync().");
+}
+
+/** @server */
+export async function userOptionsAsync(): Promise<UserOption[]> {
+  return hooks.users ? await hooks.users() : [];
 }
 
 /**
  * The id of the current user from the app's hook, or null with no hook.
  *
  * @server
+ * @redirect to=currentUserAsync
  */
 export function currentUser(): string | null {
-  return hooks.currentUserId ? settle(hooks.currentUserId()) : null;
+  throw new Error("@elements/work-tasks: currentUser() is called through currentUserAsync().");
+}
+
+/** @server */
+export async function currentUserAsync(): Promise<string | null> {
+  return hooks.currentUserId ? await hooks.currentUserId() : null;
+}
+
+/**
+ * Whether the app passed a createInvoice hook.
+ *
+ * @server
+ */
+export function canCreateInvoice(): boolean {
+  return hooks.createInvoice !== undefined;
+}
+
+/**
+ * The URL of the invoice the app's createInvoice hook creates from a
+ * client's unbilled lines.
+ *
+ * @server
+ * @redirect to=createInvoiceAsync
+ */
+export function createInvoice(clientId: string, lines: UnbilledLine[]): string {
+  throw new Error("@elements/work-tasks: createInvoice() is called through createInvoiceAsync().");
+}
+
+/** @server */
+export async function createInvoiceAsync(clientId: string, lines: UnbilledLine[]): Promise<string> {
+  if (!hooks.createInvoice) {
+    throw new Error("@elements/work-tasks: createInvoice() needs the createInvoice hook. Check canCreateInvoice() first.");
+  }
+
+  return await hooks.createInvoice(clientId, lines);
+}
+
+/**
+ * Whether the app passed a clients hook. Without one every client id is
+ * taken as given.
+ *
+ * @server
+ */
+export function hasClients(): boolean {
+  return hooks.clients !== undefined;
 }

@@ -1,7 +1,7 @@
 import { NotFoundError, Sql, ValidationError, db, sql } from "@elements/app";
 import { checkedId, checkedRate, isId, optionalDay } from "./checks";
 import { entryCentsSql, projectColumns } from "./columns";
-import { allowed, authorize, clientOptions, workTasksHooks } from "./configure";
+import { allowed, authorize, clientOptions, hasClients } from "./configure";
 import {
   NewProject,
   PROJECT_STATUSES,
@@ -228,7 +228,7 @@ export function recordProject(input: NewProject): Project {
 /* Whether the client is one the app's clients hook offers. With no hook
    every client id is taken as given. */
 export function checkClientOffered(clientId: string): void {
-  if (!workTasksHooks().clients) {
+  if (!hasClients()) {
     return;
   }
 
