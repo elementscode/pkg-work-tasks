@@ -21,6 +21,7 @@ import {
   taskStatusName,
   userName,
 } from "../../models";
+import { focusQuietly, markChanged, reloadWhenStale } from "../../browser";
 import { saveTask, setTaskStatus } from "../../tasks";
 
 /** The task being typed into the quick add, and what the last write said. */
@@ -153,6 +154,7 @@ function onAdd(tasks: TaskWithTotals[], projects: ProjectOption[], draft: BoardD
 
     tasks.push({ ...saved, minutes: 0, projectName: project ? project.name : null });
     draft.title = "";
+    markChanged();
   } catch (err) {
     draft.error = (err as Error).message;
   }
@@ -162,19 +164,28 @@ function onAdd(tasks: TaskWithTotals[], projects: ProjectOption[], draft: BoardD
 
 /* Sets the status a person chose. The card then moves to that column, and
    the select on it takes the focus again, so the keyboard stays on the task
-   that was changed. A refused change puts the select back. */
+   that was changed. The window stays where it was: the card moves, and
+   what the person was reading does not. A refused change puts the select
+   back. */
 function onStatusChange(event: Event, task: TaskWithTotals, draft: BoardDraft): void {
   const select = event.target as HTMLSelectElement;
 
   try {
     const saved = setTaskStatus(task.id, select.value as TaskStatus);
+    const left = window.scrollX;
+    const top = window.scrollY;
 
     task.status = saved.status;
     task.completedAt = saved.completedAt;
     draft.error = "";
+    markChanged();
 
     flush();
-    document.querySelector<HTMLElement>(`[data-work-task="${task.id}"] select`)?.focus();
+    focusQuietly(`[data-work-task="${task.id}"] select`);
+
+    if (window.scrollX !== left || window.scrollY !== top) {
+      window.scrollTo({ left, top, behavior: "instant" });
+    }
   } catch (err) {
     select.value = task.status;
     draft.error = (err as Error).message;
@@ -210,17 +221,17 @@ function onStatusChange(event: Event, task: TaskWithTotals, draft: BoardDraft): 
     saving: false,
   },
 )>
-  <div class="work-tasks-board-wrap stack is-md">
+  <div class="work-tasks-board-wrap stack is-md" oninsert={() => reloadWhenStale()}>
     <form
       e:if={canManage}
       class="work-tasks-board-add"
       onsubmit={() => onAdd(tasks, projects, draft)}
     >
-      <Field label="New task" class="work-tasks-board-add-title" reserveError={false}>
+      <Field label="New task" class="work-tasks-board-add-title">
         <Input name="title" value={draft.title} placeholder="What needs doing" required />
       </Field>
 
-      <Field e:if={clientId === ""} label="Client" class="work-tasks-board-add-field" reserveError={false}>
+      <Field e:if={clientId === ""} label="Client" class="work-tasks-board-add-field">
         <NativeSelect
           name="clientId"
           value={draft.clientId}
@@ -232,7 +243,7 @@ function onStatusChange(event: Event, task: TaskWithTotals, draft: BoardDraft): 
         />
       </Field>
 
-      <Field e:if={projectId === ""} label="Project" class="work-tasks-board-add-field" reserveError={false}>
+      <Field e:if={projectId === ""} label="Project" class="work-tasks-board-add-field">
         <NativeSelect
           name="projectId"
           value={draft.projectId}
@@ -241,7 +252,7 @@ function onStatusChange(event: Event, task: TaskWithTotals, draft: BoardDraft): 
         />
       </Field>
 
-      <Field label="Assignee" class="work-tasks-board-add-field" reserveError={false}>
+      <Field label="Assignee" class="work-tasks-board-add-field">
         <NativeSelect
           name="assigneeUserId"
           value={draft.assigneeUserId}
