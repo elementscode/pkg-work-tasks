@@ -1,5 +1,6 @@
 {
   name: "@elements/work-tasks",
+  description: "Tasks, projects and time tracking for a service business: a task board, projects with budgets, a weekly timesheet, and the unbilled time of each client as invoice lines.",
   version: "0.1.0",
 
   package: {

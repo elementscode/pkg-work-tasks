@@ -10,6 +10,252 @@ A client is a row of another package. This package stores the client's id
 and reads the client's name and default hourly rate from the app's `clients`
 hook.
 
+## Integration
+
+The examples are copied from the reference app `apps/services`, which also
+installs `@elements/auth`, `@elements/work-clients` and
+`@elements/accounting-invoices`. The hooks below read all three.
+
+### Install
+
+```bash Terminal
+elements install @elements/work-tasks
+```
+
+### Config
+
+The package reads one section of the app's `config.jsoc`. Every key has a
+default and works in development and in production as written here. No key
+holds a secret.
+
+```jsoc config.jsoc
+workTasks: {
+  path: "/b/work",
+  clientPath: "/b/clients",
+  currency: "USD",
+  weekTargetMinutes: 2400,
+},
+```
+
+`path` is the path the six pages are routed under. `clientPath` is the path
+of the app's client pages, and a client's name links to
+`<clientPath>/<clientId>`. `currency` is the ISO 4217 code the pages format
+money in. `weekTargetMinutes` is the minutes a person is expected to bill in
+a week.
+
+### Setup
+
+The call goes in `setup/packages.ts`, which the web server, the job worker
+and tests all run. `staffOptions` and `clientNames` are functions of the same
+file, and "Hooks" below has both.
+
+```ts setup/packages.ts
+import config from "#config";
+import * as auth from "@elements/auth";
+import * as workTasks from "@elements/work-tasks";
+import { authorizeWorkTasks } from "#app/shared/guard";
+import { createInvoiceFromUnbilled, invoicePath } from "#app/shared/work/invoicing";
+
+workTasks.configure(config.workTasks, {
+  authorize: authorizeWorkTasks,
+  currentUserId: () => auth.currentUser()?.id ?? null,
+  clients: clientNames,
+  users: staffOptions,
+  createInvoice: (clientId, lines) => invoicePath(createInvoiceFromUnbilled(clientId, lines).id),
+});
+```
+
+### Routes
+
+The package has six pages. Each is a page of the app, which holds `<html>`
+and the app's layout. This is the tasks page of `apps/services`. `shellFor`,
+`Shell`, `SiteLayout` and the favicon are files of that app. The other five
+are written the same way, with the folder, tag and data type from the table
+under "Pages".
+
+```ts app/pages/work/tasks/index.ts
+import { Request, Response } from "@elements/app";
+import load from "@elements/work-tasks/pages/tasks";
+import { shellFor } from "#app/shared/shell";
+import html from "./template";
+
+export default function route(req: Request, res: Response) {
+  return new html({
+    shell: shellFor(req),
+    data: load(req, res),
+  });
+}
+```
+
+```ehtml app/pages/work/tasks/template.ehtml
+import "./style.css";
+import favicon from "#app/shared/assets/favicons/favicon.svg";
+import type { TasksData } from "@elements/work-tasks/pages/tasks";
+import { Tasks } from "@elements/work-tasks/pages/tasks/template";
+import { Shell } from "#app/shared/site";
+import { SiteLayout } from "#app/shared/templates/site-layout";
+
+<html lang="en" class="page-work-tasks" (
+  shell: Shell = { sidebarOpen: true, userName: "" },
+  data: TasksData,
+)>
+  <head>
+    <title>{data.title}</title>
+    <meta name="description" content="The firm's tasks by status.">
+    <link rel="icon" type="image/svg+xml" href={favicon} />
+  </head>
+  <body>
+    <SiteLayout {shell} active="tasks">
+      <Tasks {data} />
+    </SiteLayout>
+  </body>
+</html>
+```
+
+The routes go in `index.ts`, each under the `path` key:
+
+```ts index.ts
+import tasks from "#app/pages/work/tasks";
+import task from "#app/pages/work/task";
+import projects from "#app/pages/work/projects";
+import project from "#app/pages/work/project";
+import time from "#app/pages/work/time";
+import unbilled from "#app/pages/work/unbilled";
+
+app.route("/b/work/tasks", tasks);
+app.route("/b/work/tasks/:id", task);
+app.route("/b/work/projects", projects);
+app.route("/b/work/projects/:id", project);
+app.route("/b/work/time", time);
+app.route("/b/work/unbilled", unbilled);
+```
+
+### Menu
+
+The menu entries, in the form of the menu list in
+`app/shared/templates/site-layout/index.ehtml`. The page of one task and the
+page of one project have no menu entry.
+
+```ts app/shared/templates/site-layout/index.ehtml
+{ page: "tasks", label: "Tasks", href: "/b/work/tasks", icon: "list-checks", audience: "staff" },
+{ page: "projects", label: "Projects", href: "/b/work/projects", icon: "folder", audience: "staff" },
+{ page: "time", label: "Time", href: "/b/work/time", icon: "clock", audience: "staff" },
+{ page: "unbilled", label: "Unbilled", href: "/b/work/unbilled", icon: "inbox", audience: "finance" },
+```
+
+### Hooks
+
+`authorize` decides who may take each action. The package allows an action
+only when the hook returns `true`. The app keeps one list of roles for each
+action and checks it with `requireRoles` of `@elements/auth`, which throws
+when nobody is signed in or a role is missing. `STAFF` is `["staff"]` and
+`FINANCE` is `["staff", "finance"]`.
+
+```ts app/shared/guard.ts
+import * as auth from "@elements/auth";
+import { WorkTasksAction } from "@elements/work-tasks/models";
+import { FINANCE, STAFF } from "./access";
+
+const WORK_TASKS: Record<WorkTasksAction, string[]> = {
+  [WorkTasksAction.Read]: STAFF,
+  [WorkTasksAction.ManageTasks]: STAFF,
+  [WorkTasksAction.LogTime]: STAFF,
+  [WorkTasksAction.ManageProjects]: FINANCE,
+  [WorkTasksAction.ManageTime]: FINANCE,
+  [WorkTasksAction.Bill]: FINANCE,
+};
+
+/** @server */
+export function authorizeWorkTasks(action: WorkTasksAction): boolean {
+  auth.requireRoles(WORK_TASKS[action]);
+
+  return true;
+}
+```
+
+`currentUserId` returns the id of the signed-in person, which the app reads
+from `@elements/auth` in the `configure` call above.
+
+`users` returns the people a task can be assigned to. The app returns every
+user of `@elements/auth` with the staff role:
+
+```ts setup/packages.ts
+function staffOptions(): { id: string; name: string }[] {
+  return auth
+    .listUsers()
+    .filter((user) => user.roles.includes("staff"))
+    .map((user) => ({ id: user.id, name: user.name || user.email }));
+}
+```
+
+`clients` returns every client with its name and default hourly rate. The app
+reads them from `@elements/work-clients`:
+
+```ts setup/packages.ts
+import * as workClients from "@elements/work-clients";
+
+function clientNames(): { id: string; name: string; defaultRateCents: number }[] {
+  return workClients.listClients().map((client) => {
+    return { id: client.id, name: client.name, defaultRateCents: client.defaultRateCents };
+  });
+}
+```
+
+`createInvoice` is called by the Create invoice button of the unbilled page
+with a client's unbilled time as lines. The app makes a draft invoice with
+`@elements/accounting-invoices`, marks each time entry with the invoice line
+that bills it, and returns the address of the invoice. `billToOf`,
+`invoiceLineFor`, `dayAfter` and `today` are functions of the same file of
+`apps/services`.
+
+```ts app/shared/work/invoicing.ts
+import config from "#config";
+import * as accountingInvoices from "@elements/accounting-invoices";
+import type { InvoiceWithLines } from "@elements/accounting-invoices/models";
+import * as workClients from "@elements/work-clients";
+import * as workTasks from "@elements/work-tasks";
+import type { UnbilledLine } from "@elements/work-tasks/models";
+
+/** @server */
+export function createInvoiceFromUnbilled(clientId: string, lines: UnbilledLine[], madeOn: string = today()): InvoiceWithLines {
+  const client = workClients.findClient(clientId);
+
+  const invoice = accountingInvoices.createInvoice({
+    clientId,
+    billTo: billToOf(client),
+    lines: lines.map(invoiceLineFor),
+    dueOn: dayAfter(madeOn, client.paymentTermsDays),
+  });
+
+  for (let index = 0; index < lines.length; index += 1) {
+    workTasks.markBilled(lines[index].entryIds, invoice.lines[index].id);
+  }
+
+  return invoice;
+}
+
+/** The page of an invoice in the business application. */
+export function invoicePath(invoiceId: string): string {
+  return `${config.accountingInvoices.path}/${invoiceId}`;
+}
+```
+
+When an invoice is voided or a line is removed from a draft, the app calls
+`releaseBilled` from the hooks of `@elements/accounting-invoices`, and the
+time is unbilled again. In `apps/services` the `onVoided` hook also reverses
+the invoice's journal entry, which the README of
+`@elements/accounting-invoices` shows.
+
+```ts setup/packages.ts
+onVoided: (invoice) => {
+  workTasks.releaseBilled(invoice.lines.map((line) => line.id));
+},
+
+onLineRemoved: (line) => {
+  workTasks.releaseBilled([line.id]);
+},
+```
+
 ## Tables
 
 The tables are in the `workTasks` Postgres schema. The build applies the one
@@ -53,7 +299,7 @@ expression in `src/columns.ts`, and `entryCents(minutes, rateCents)` is the
 same arithmetic in TypeScript. The amount of an invoice line, a client or a
 project is the sum of the amounts of its entries.
 
-## configure
+## Configuration
 
 Call `configure` in the app's `setup/packages.ts`.
 
@@ -88,7 +334,7 @@ the hook's loop with `for ... of`: the build does not await a call made in a
 `forEach` callback. `createInvoiceFor` throws when the hook returns with an
 entry of its lines still unbilled.
 
-## Actions
+## Permissions
 
 `WorkTasksAction` is the enum the `authorize` hook is given.
 
@@ -110,7 +356,7 @@ projects with a null `rateCents` and `budgetCents`, time entries with a
 The functions with no `@rpc` build tag call no hook for access, so the app can
 call them from a hook, a job, a seed or a page of its own.
 
-## Functions
+## API
 
 Every function is exported from `@elements/work-tasks`. A day is a string
 such as `"2026-12-21"`.
@@ -183,7 +429,7 @@ each one it uses.
 | `projects` | `<Projects>` | `ProjectsData` | `/work/projects` | Projects | `folder` | `Read`. Query `client` (an id), `status` and `page`. |
 | `project` | `<Project>` | `ProjectData` | `/work/projects/:id` | | | `Read`. `req.params.id`. Throws `NotFoundError` for an id that names no project. |
 | `time` | `<Time>` | `TimeData` | `/work/time` | Time | `clock` | `Read`. Query `week`, any day of the week to show. |
-| `unbilled` | `<Unbilled>` | `UnbilledData` | `/work/unbilled` | Unbilled | `file-text` | `Bill`. |
+| `unbilled` | `<Unbilled>` | `UnbilledData` | `/work/unbilled` | Unbilled | `inbox` | `Bill`. |
 
 The icon names are `@elements/ui` icon names. The paths are the ones the
 links in the pages use: `${path}/tasks`, `${path}/tasks/:id`,
@@ -206,116 +452,3 @@ Two smaller templates are exported for an app's own pages:
 with the quick add) and `@elements/work-tasks/templates/time-list`
 (`<TimeList>`, a table of time entries with no card around it. Put it in a
 `TableFrame`, which draws the empty state and the pages).
-
-## Wiring an app
-
-```jsoc
-// config.jsoc
-workTasks: {
-  path: "/work",
-  clientPath: "/clients",
-  currency: "USD",
-  weekTargetMinutes: 2400,
-},
-```
-
-```ts
-// setup/packages.ts
-import { session } from "@elements/app";
-import * as workTasks from "@elements/work-tasks";
-import { WorkTasksAction } from "@elements/work-tasks";
-import config from "#config";
-import { createInvoiceFromTime, listActiveClients, listPeople, roleOf } from "#app/shared/services/work";
-
-workTasks.configure(config.workTasks, {
-  // Returns true to allow the action. Any other answer refuses it.
-  authorize: (action) => {
-    const role = roleOf(session.userId());
-
-    switch (action) {
-      case WorkTasksAction.Read:
-      case WorkTasksAction.LogTime:
-        return true;
-
-      case WorkTasksAction.ManageTasks:
-      case WorkTasksAction.ManageProjects:
-      case WorkTasksAction.ManageTime:
-        return role === "manager" || role === "owner";
-
-      case WorkTasksAction.Bill:
-        return role === "owner";
-    }
-  },
-
-  currentUserId: () => (session.isLoggedIn() ? session.userId() : null),
-
-  // Each client as { id, name, defaultRateCents }.
-  clients: () => listActiveClients(),
-
-  // Each person as { id, name }.
-  users: () => listPeople(),
-
-  createInvoice: (clientId, lines) => {
-    // The app writes the invoice and one invoice line for each line here,
-    // and returns the id of each invoice line in the order of the lines.
-    const invoice = createInvoiceFromTime(clientId, lines);
-    let index = 0;
-
-    for (const line of lines) {
-      workTasks.markBilled(line.entryIds, invoice.lineIds[index]);
-      index++;
-    }
-
-    return `/invoices/${invoice.id}`;
-  },
-});
-```
-
-When the app voids an invoice or removes a draft line, it calls
-`workTasks.releaseBilled(invoiceLineIds)`, and the time is unbilled again.
-
-```ts
-// app/pages/work/tasks/index.ts
-import { Request, Response } from "@elements/app";
-import load from "@elements/work-tasks/pages/tasks";
-import html from "./template";
-
-export default function route(req: Request, res: Response) {
-  return new html({
-    data: load(req, res),
-  });
-}
-```
-
-```ehtml
-// app/pages/work/tasks/template.ehtml
-import type { TasksData } from "@elements/work-tasks/pages/tasks";
-import { Tasks } from "@elements/work-tasks/pages/tasks/template";
-import { SiteLayout } from "#app/shared/templates/site-layout";
-
-<html lang="en" (
-  data: TasksData,
-)>
-  <head>
-    <title>{data.title}</title>
-  </head>
-  <body>
-    <SiteLayout>
-      <Tasks {data} />
-    </SiteLayout>
-  </body>
-</html>
-```
-
-```ts
-// index.ts
-app.route("/work/tasks", tasks);
-app.route("/work/tasks/:id", task);
-app.route("/work/projects", projects);
-app.route("/work/projects/:id", project);
-app.route("/work/time", time);
-app.route("/work/unbilled", unbilled);
-```
-
-A seed or a job writes rows with `recordProject`, `recordTask` and
-`recordTime`, which check no access.
