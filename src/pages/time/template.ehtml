@@ -19,6 +19,8 @@ import {
   formatDate,
   formatDay,
   formatHours,
+  formatMonthDay,
+  formatWeekday,
   hoursText,
   parseHours,
 } from "../../models";
@@ -76,6 +78,14 @@ function billableAmount(entries: TimeEntryRow[], currency: string): string {
     .reduce((sum, entry) => sum + entry.amountCents, 0);
 
   return formatCents(cents, currency);
+}
+
+function entryCount(entries: TimeEntryRow[]): string {
+  if (entries.length === 1) {
+    return "1 entry";
+  }
+
+  return `${entries.length} entries`;
 }
 
 function utilization(entries: TimeEntryRow[], targetMinutes: number): string {
@@ -278,7 +288,11 @@ function onRemove(data: TimeData, entry: TimeEntryRow, edit: TimeEdit): void {
 
     <div e:else class="stack is-xl">
       <div class="work-tasks-time-stats">
-        <StatCard label="Week total" value={formatHours(minutesOf(data.entries))} />
+        <StatCard
+          label="Week total"
+          value={formatHours(minutesOf(data.entries))}
+          note={entryCount(data.entries)}
+        />
 
         <StatCard
           label="Billable"
@@ -351,7 +365,10 @@ function onRemove(data: TimeData, entry: TimeEntryRow, edit: TimeEdit): void {
             data-day={dayOf(data.weekStartsOn, offset)}
           >
             <div class="work-tasks-time-day-head">
-              <h2>{formatDay(dayOf(data.weekStartsOn, offset))}</h2>
+              <h2>
+                {formatWeekday(dayOf(data.weekStartsOn, offset))}
+                <span class="work-tasks-time-day-date">{formatMonthDay(dayOf(data.weekStartsOn, offset))}</span>
+              </h2>
               <span class="work-tasks-time-day-total">
                 {formatHours(minutesOf(entriesOn(data.entries, dayOf(data.weekStartsOn, offset))))}
               </span>
@@ -372,8 +389,12 @@ function onRemove(data: TimeData, entry: TimeEntryRow, edit: TimeEdit): void {
                   <Input name="note" size="sm" value={edit.note} aria-label="Note" placeholder="Note" />
 
                   <div class="work-tasks-time-entry-actions">
-                    <Button type="submit" variant="primary" size="sm">Save</Button>
-                    <Button variant="ghost" size="sm" onclick={() => onCancel(edit)}>Cancel</Button>
+                    <Button type="submit" variant="primary" size="xs" icon label="Save the change">
+                      <Icon name="check" />
+                    </Button>
+                    <Button variant="ghost" size="xs" icon label="Cancel the change" onclick={() => onCancel(edit)}>
+                      <Icon name="x" />
+                    </Button>
                   </div>
                 </form>
 
@@ -383,9 +404,10 @@ function onRemove(data: TimeData, entry: TimeEntryRow, edit: TimeEdit): void {
                   </a>
                   <p e:if={entry.note !== null} class="work-tasks-time-entry-note">{entry.note}</p>
 
+                  <p e:if={!entry.billable} class="work-tasks-time-entry-note">Not billable</p>
+
                   <div class="work-tasks-time-entry-foot">
                     <span class="work-tasks-time-entry-hours">{formatHours(entry.minutes)}</span>
-                    <span e:if={!entry.billable} class="work-tasks-time-entry-quiet">Not billable</span>
 
                     <div class="work-tasks-time-entry-actions">
                       <Badge e:if={entry.invoiceLineId !== null} variant="success">Billed</Badge>
@@ -393,7 +415,7 @@ function onRemove(data: TimeData, entry: TimeEntryRow, edit: TimeEdit): void {
                       <Button
                         e:if={entry.invoiceLineId === null && data.canLogTime}
                         variant="ghost"
-                        size="sm"
+                        size="xs"
                         icon
                         label={editLabel(entry)}
                         onclick={() => onEdit(edit, entry)}
@@ -404,7 +426,7 @@ function onRemove(data: TimeData, entry: TimeEntryRow, edit: TimeEdit): void {
                       <Button
                         e:if={entry.invoiceLineId === null && data.canLogTime}
                         variant="ghost"
-                        size="sm"
+                        size="xs"
                         icon
                         label={removeLabel(entry)}
                         onclick={() => onRemove(data, entry, edit)}

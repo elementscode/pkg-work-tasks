@@ -90,6 +90,7 @@
 
   .work-tasks-time-day-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
     gap: var(--space-2);
@@ -98,11 +99,18 @@
 
   .work-tasks-time-day-head h2 {
     margin: 0;
+    white-space: nowrap;
     font-size: var(--text-sm);
     font-weight: var(--weight-semibold);
   }
 
+  .work-tasks-time-day-date {
+    color: var(--ink-soft);
+    font-weight: var(--weight-regular);
+  }
+
   .work-tasks-time-day-total {
+    white-space: nowrap;
     color: var(--ink-soft);
     font-size: var(--text-sm);
     font-variant-numeric: tabular-nums lining-nums;
@@ -144,20 +152,17 @@
     overflow-wrap: anywhere;
   }
 
+  /* The hours at the start of the line and the actions at its end. */
   .work-tasks-time-entry-foot {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
   }
 
   .work-tasks-time-entry-hours {
+    white-space: nowrap;
     font-variant-numeric: tabular-nums lining-nums;
     font-weight: var(--weight-medium);
-  }
-
-  .work-tasks-time-entry-quiet {
-    color: var(--ink-soft);
   }
 
   /* Where the edit and remove buttons sit, or the Billed badge in their

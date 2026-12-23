@@ -38,7 +38,7 @@
   .work-tasks-unbilled-row,
   .work-tasks-unbilled-total {
     display: grid;
-    grid-template-columns: var(--control-height-sm) minmax(0, 1fr) 12rem 5rem 8rem 9rem;
+    grid-template-columns: var(--control-height-sm) minmax(0, 1fr) 15rem 5rem 8rem 9rem;
     grid-template-areas: "toggle name oldest hours amount action";
     align-items: center;
     gap: var(--space-2) var(--space-4);
@@ -96,6 +96,11 @@
 
   .work-tasks-unbilled-lines {
     padding-top: var(--space-3);
+  }
+
+  /* A task's title wraps, but never into a column too narrow to read. */
+  .work-tasks-unbilled-task {
+    min-width: 11rem;
   }
 
   .work-tasks-unbilled-number {

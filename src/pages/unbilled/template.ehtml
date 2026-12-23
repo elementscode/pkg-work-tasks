@@ -184,7 +184,7 @@ function onCreateInvoice(row: UnbilledRow, state: InvoiceState): void {
                     </thead>
                     <tbody>
                       <tr e:for={line of row.lines}>
-                        <TableCell wrap>
+                        <TableCell wrap class="work-tasks-unbilled-task">
                           <a class="link-action" href={`${data.path}/tasks/${line.taskId}`}>{line.taskTitle}</a>
                         </TableCell>
                         <TableCell>

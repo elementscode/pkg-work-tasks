@@ -272,16 +272,18 @@ function onStatusChange(event: Event, task: TaskWithTotals, draft: BoardDraft): 
             <p class="work-tasks-card-meta">{where(clients, task)}</p>
 
             <div class="work-tasks-card-foot">
-              <Avatar
-                e:if={task.assigneeUserId !== null}
-                size="sm"
-                alt={userName(users, task.assigneeUserId ?? "")}
-              />
-              <span
-                e:if={task.dueOn !== null}
-                class={["work-tasks-card-due", isPastDue(task, today) && "is-late"]}
-              >{dueText(task, today)}</span>
-              <span class="work-tasks-card-hours">{formatHours(task.minutes)}</span>
+              <div class="work-tasks-card-facts">
+                <Avatar
+                  e:if={task.assigneeUserId !== null}
+                  size="sm"
+                  alt={userName(users, task.assigneeUserId ?? "")}
+                />
+                <span
+                  e:if={task.dueOn !== null}
+                  class={["work-tasks-card-due", isPastDue(task, today) && "is-late"]}
+                >{dueText(task, today)}</span>
+                <span class="work-tasks-card-hours">{formatHours(task.minutes)}</span>
+              </div>
 
               <NativeSelect
                 class="work-tasks-card-status"

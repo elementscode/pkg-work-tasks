@@ -370,6 +370,20 @@ export function formatDay(day: string): string {
   });
 }
 
+/** The weekday of a day: "Mon". */
+export function formatWeekday(day: string): string {
+  return new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" });
+}
+
+/** A day with no weekday and no year: "Dec 21". */
+export function formatMonthDay(day: string): string {
+  return new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+}
+
 /** A day with its year: "Dec 21, 2026". */
 export function formatDate(day: string): string {
   return new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", {

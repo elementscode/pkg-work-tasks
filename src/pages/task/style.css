@@ -22,7 +22,7 @@
   .work-tasks-task-form {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-1) var(--space-4);
+    gap: var(--space-3) var(--space-4);
   }
 
   .work-tasks-task-wide {

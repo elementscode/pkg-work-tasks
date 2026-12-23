@@ -33,7 +33,7 @@ interface Choice {
   label: string;
 }
 
-/** The task as the form holds it. said is what the last save answered. */
+/** The task as the form holds it. */
 interface TaskForm {
   title: string;
   status: string;
@@ -43,6 +43,13 @@ interface TaskForm {
   billable: boolean;
   notes: string;
   rate: string;
+}
+
+/**
+ * What the last save answered. It is kept apart from the form, because the
+ * form is read again from the task each time the task is saved.
+ */
+interface SaveState {
   said: string;
   failed: boolean;
   saving: boolean;
@@ -72,9 +79,6 @@ function formOf(task: TaskWithTotals): TaskForm {
     billable: task.billable,
     notes: task.notes ?? "",
     rate: dollarsText(task.rateCents),
-    said: "",
-    failed: false,
-    saving: false,
   };
 }
 
@@ -102,28 +106,28 @@ function statusVariant(status: TaskStatus): "neutral" | "info" | "success" {
   return "success";
 }
 
-function fail(form: TaskForm, message: string): void {
-  form.said = message;
-  form.failed = true;
-  form.saving = false;
+function fail(save: SaveState, message: string): void {
+  save.said = message;
+  save.failed = true;
+  save.saving = false;
 }
 
 /* Saves the form and shows the task as it was stored. A rate is sent only
    by a person who can see one. */
-function onSave(data: TaskData, form: TaskForm): void {
+function onSave(data: TaskData, form: TaskForm, save: SaveState): void {
   let rateCents: number | null | undefined = undefined;
 
   if (data.canBill) {
     rateCents = form.rate.trim() === "" ? null : parseDollars(form.rate);
 
     if (rateCents === null && form.rate.trim() !== "") {
-      fail(form, "A rate is an amount of dollars an hour, such as 150.");
+      fail(save, "A rate is an amount of dollars an hour, such as 150.");
 
       return;
     }
   }
 
-  form.saving = true;
+  save.saving = true;
 
   try {
     const saved = saveTask({
@@ -142,13 +146,13 @@ function onSave(data: TaskData, form: TaskForm): void {
     const project = data.projects.find((each) => each.id === saved.projectId);
 
     Object.assign(data.task, saved, { projectName: project ? project.name : null });
-    form.said = "Saved.";
-    form.failed = false;
+    save.said = "Saved.";
+    save.failed = false;
   } catch (err) {
-    fail(form, (err as Error).message);
+    fail(save, (err as Error).message);
   }
 
-  form.saving = false;
+  save.saving = false;
 }
 
 /* Logs the typed time and puts it at the top of the task's time. */
@@ -205,6 +209,11 @@ function timeTitle(task: TaskWithTotals): string {
 <Task (
   data: TaskData,
   private form: TaskForm = formOf(data.task),
+  private save: SaveState = {
+    said: "",
+    failed: false,
+    saving: false,
+  },
   private log: LogForm = {
     workedOn: data.today,
     hours: "",
@@ -235,7 +244,7 @@ function timeTitle(task: TaskWithTotals): string {
     <div class="work-tasks-task-panels">
       <Card title="Details">
         <CardContent>
-          <form class="stack is-md" onsubmit={() => onSave(data, form)}>
+          <form class="stack is-md" onsubmit={() => onSave(data, form, save)}>
             <div class="work-tasks-task-form">
               <Field label="Title" class="work-tasks-task-wide" disabled={!data.canManage}>
                 <Input name="title" value={form.title} required />
@@ -292,8 +301,8 @@ function timeTitle(task: TaskWithTotals): string {
             </div>
 
             <div class="work-tasks-task-actions">
-              <Button e:if={data.canManage} type="submit" variant="primary" loading={form.saving}>Save</Button>
-              <p class={["work-tasks-task-said", form.failed && "is-error"]} role="status">{form.said}</p>
+              <Button e:if={data.canManage} type="submit" variant="primary" loading={save.saving}>Save</Button>
+              <p class={["work-tasks-task-said", save.failed && "is-error"]} role="status">{save.said}</p>
             </div>
           </form>
         </CardContent>
