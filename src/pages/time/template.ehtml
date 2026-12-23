@@ -7,6 +7,7 @@ import { Field } from "@elements/ui/field";
 import { Icon } from "@elements/ui/icon";
 import { Input } from "@elements/ui/input";
 import { NativeSelect } from "@elements/ui/native-select";
+import { PageHeader } from "@elements/ui/page-header";
 import { Progress } from "@elements/ui/progress";
 import { StatCard } from "@elements/ui/stat-card";
 import {
@@ -259,24 +260,18 @@ function onRemove(data: TimeData, entry: TimeEntryRow, edit: TimeEdit): void {
     error: "",
   },
 )>
-  <div class="work-tasks-time stack is-xl">
-    <header class="stack is-xs">
-      <p class="eyebrow">Work</p>
-      <h1>Time</h1>
-      <p class="lede">{weekLabel(data)}</p>
-    </header>
-
-    <nav class="work-tasks-time-nav" aria-label="Weeks">
-      <ButtonLink href={weekUrl(data.path, addDays(data.weekStartsOn, -7))}>
+  <div class="work-tasks-time stack is-lg">
+    <PageHeader label="Work" title={data.title} description={weekLabel(data)}>
+      <ButtonLink slot="actions" href={weekUrl(data.path, addDays(data.weekStartsOn, -7))}>
         <Icon name="chevron-left" />
         Previous week
       </ButtonLink>
-      <ButtonLink href={`${data.path}/time`} variant="ghost">This week</ButtonLink>
-      <ButtonLink href={weekUrl(data.path, addDays(data.weekStartsOn, 7))}>
+      <ButtonLink slot="actions" href={`${data.path}/time`} variant="ghost">This week</ButtonLink>
+      <ButtonLink slot="actions" href={weekUrl(data.path, addDays(data.weekStartsOn, 7))}>
         Next week
         <Icon name="chevron-right" />
       </ButtonLink>
-    </nav>
+    </PageHeader>
 
     <Empty
       e:if={data.userId === null}
@@ -286,7 +281,7 @@ function onRemove(data: TimeData, entry: TimeEntryRow, edit: TimeEdit): void {
       description="This page shows the week of the person who is signed in. Sign in to log time."
     />
 
-    <div e:else class="stack is-xl">
+    <div e:else class="stack is-lg">
       <div class="work-tasks-time-stats">
         <StatCard
           label="Week total"

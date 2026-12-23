@@ -296,6 +296,44 @@ export interface ProjectOption {
   status: ProjectStatus;
 }
 
+/** One page of a list, and how many rows the list has on every page together. */
+export interface Paged<T> {
+  rows: T[];
+  total: number;
+}
+
+/** The page a query string names, counted from 1. Text that is no page is 1. */
+export function pageNumber(value: unknown): number {
+  const given = typeof value === "string" ? Math.trunc(Number(value)) : 1;
+
+  return Number.isSafeInteger(given) && given >= 1 ? given : 1;
+}
+
+/** The number of the last page of a list of total rows, at least 1. */
+export function lastPage(total: number, pageSize: number): number {
+  return Math.max(Math.ceil(total / pageSize), 1);
+}
+
+/**
+ * The address of a list with its filters and its page. An empty filter and
+ * page 1 are left out, so the first page with no filter is the bare path.
+ */
+export function listUrl(path: string, filters: Record<string, string>, page: number = 1): string {
+  const query: string[] = [];
+
+  for (const [name, value] of Object.entries(filters)) {
+    if (value !== "") {
+      query.push(`${name}=${encodeURIComponent(value)}`);
+    }
+  }
+
+  if (page > 1) {
+    query.push(`page=${page}`);
+  }
+
+  return query.length === 0 ? path : `${path}?${query.join("&")}`;
+}
+
 /**
  * The amount of a time entry in whole cents: its minutes at its hourly rate,
  * rounded to the nearest cent. The queries compute the same amount.
@@ -504,6 +542,32 @@ export function projectStatusName(status: ProjectStatus): string {
   }
 
   return "Done";
+}
+
+/** The Badge variant a task status is drawn with. */
+export function taskStatusVariant(status: TaskStatus): "neutral" | "info" | "success" {
+  if (status === TaskStatus.Todo) {
+    return "neutral";
+  }
+
+  if (status === TaskStatus.Doing) {
+    return "info";
+  }
+
+  return "success";
+}
+
+/** The Badge variant a project status is drawn with. */
+export function projectStatusVariant(status: ProjectStatus): "success" | "warning" | "neutral" {
+  if (status === ProjectStatus.Active) {
+    return "success";
+  }
+
+  if (status === ProjectStatus.OnHold) {
+    return "warning";
+  }
+
+  return "neutral";
 }
 
 /** Whether a task is late: it has a due day before today and is not done. */

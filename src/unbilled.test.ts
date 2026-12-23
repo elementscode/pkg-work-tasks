@@ -11,6 +11,7 @@ import {
   releaseBilled,
   unbilledByClient,
   unbilledLines,
+  unbilledLinesByClient,
   unbilledTotals,
 } from "./unbilled";
 import { ADA, BEN, HARBOR, LINE_ONE, LINE_TWO, NORTHWIND, NO_ID, setUp, task, time } from "./test-data";
@@ -104,6 +105,20 @@ test("unbilled", () => {
     equal(lines[0].entryIds, [made.homeOne.id, made.homeTwo.id]);
     equal(unbilledLines(NO_ID), []);
     invalid(() => unbilledLines(HARBOR.id, "today"), "The last day must be a day such as 2026-12-21.");
+  });
+
+  test("unbilledLinesByClient gives every client the lines unbilledLines gives it", () => {
+    setUp();
+    work();
+
+    const byClient = unbilledLinesByClient();
+    const clients = unbilledByClient().map((client) => client.clientId);
+
+    equal([...byClient.keys()].sort(), [...clients].sort());
+
+    for (const clientId of clients) {
+      equal(byClient.get(clientId), unbilledLines(clientId));
+    }
   });
 
   test("markBilled sets the invoice line and the time is no longer unbilled", () => {

@@ -100,7 +100,7 @@ create table if not exists workTasks.tasks (
   notes text,
   status workTasks.taskStatus not null default 'todo',
 
-  -- The person the task is assigned to, a row of identity.users. A plain id
+  -- The person the task is assigned to, a row of auth.users. A plain id
   -- the app fills and not a foreign key. Null is nobody.
   assigneeUserId uuid,
   dueOn date,
@@ -155,7 +155,7 @@ create table if not exists workTasks.timeEntries (
   -- Time is a record of the task, so a task with time cannot be deleted.
   taskId uuid not null references workTasks.tasks (id) on delete restrict,
 
-  -- The person who did the work, a row of identity.users. A plain id the
+  -- The person who did the work, a row of auth.users. A plain id the
   -- app fills and not a foreign key.
   userId uuid not null,
   workedOn date not null,

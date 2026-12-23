@@ -12,12 +12,15 @@ import {
 } from "../../models";
 import { pageContext } from "../../page-data";
 import { findProject } from "../../projects";
-import { listTasks } from "../../tasks";
-import { listTimeEntries } from "../../time";
+import { listBoardTasks } from "../../tasks";
+import { listTimeEntriesPage } from "../../time";
 import { projectWithoutMoney, taskWithoutMoney, timeWithoutMoney } from "../../viewer";
 
 /* The most time entries the page lists, the latest day first. */
 const RECENT_TIME = 20;
+
+/* The most done tasks the board's Done column shows, the last finished first. */
+const DONE_SHOWN = 20;
 
 /**
  * What the page of one project shows. title is the page's title, for the
@@ -36,10 +39,19 @@ export interface ProjectData {
 
   /** The project itself, as the board's quick add needs it. */
   projects: ProjectOption[];
+
+  /** The project's open tasks, and the done ones finished last. */
   tasks: TaskWithTotals[];
+  doneShown: number;
 
   /** The latest time logged on the project's tasks. */
   entries: TimeEntryRow[];
+
+  /** The most entries the page lists. */
+  entriesShown: number;
+
+  /** How many time entries the project's tasks have. */
+  entryTotal: number;
 
   /**
    * Whether the person has the Bill action. Without it the project has no
@@ -64,8 +76,8 @@ export default function load(req: Request, res: Response): ProjectData {
   const options = workTasksOptions();
   const context = pageContext();
   const project = findProject(String(req.params?.id ?? ""));
-  const tasks = listTasks({ projectId: project.id });
-  const entries = listTimeEntries({ projectId: project.id }).slice(0, RECENT_TIME);
+  const tasks = listBoardTasks({ projectId: project.id }, DONE_SHOWN);
+  const time = listTimeEntriesPage({ projectId: project.id }, 1, RECENT_TIME);
 
   return {
     title: project.name,
@@ -78,7 +90,10 @@ export default function load(req: Request, res: Response): ProjectData {
     users: context.users,
     projects: [{ id: project.id, clientId: project.clientId, name: project.name, status: project.status }],
     tasks: context.canBill ? tasks : tasks.map(taskWithoutMoney),
-    entries: context.canBill ? entries : entries.map(timeWithoutMoney),
+    doneShown: DONE_SHOWN,
+    entries: context.canBill ? time.rows : time.rows.map(timeWithoutMoney),
+    entriesShown: RECENT_TIME,
+    entryTotal: time.total,
     canBill: context.canBill,
     canManageTasks: context.canManageTasks,
     canManageProject: context.canManageProjects,

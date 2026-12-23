@@ -5,8 +5,10 @@ import { allowed, authorize, clientOptions, hasClients } from "./configure";
 import {
   NewProject,
   PROJECT_STATUSES,
+  Paged,
   Project,
   ProjectFilter,
+  ProjectOption,
   ProjectStatus,
   ProjectWithTotals,
   TaskStatus,
@@ -16,7 +18,7 @@ import { projectWithoutMoney } from "./viewer";
 
 /* Every project that passes a filter, with its counts of tasks and the time
    logged on them. */
-function selectProjects(filter: Sql): Sql {
+function selectProjects(filter: Sql, limit: Sql = sql``): Sql {
   return sql`
     select
       ${projectColumns()},
@@ -49,17 +51,12 @@ function selectProjects(filter: Sql): Sql {
     order by
       lower(p.name),
       p.id
+    ${limit}
   `;
 }
 
-/**
- * The projects, by name, each with its tasks counted and its time added up.
- * amountCents is the amount of the project's billable time, which is how
- * much of its budget is used.
- *
- * @server
- */
-export function listProjects(filter: ProjectFilter = {}): ProjectWithTotals[] {
+/* The where clause of a project filter. */
+function projectFilter(filter: ProjectFilter): Sql {
   const filters: Sql[] = [sql`true`];
 
   if (filter.clientId !== undefined) {
@@ -70,7 +67,65 @@ export function listProjects(filter: ProjectFilter = {}): ProjectWithTotals[] {
     filters.push(sql`p.status = ${filter.status}::workTasks.projectStatus`);
   }
 
-  return db.query<ProjectWithTotals>(selectProjects(sql.join(filters, sql` and `))).all();
+  return sql.join(filters, sql` and `);
+}
+
+/**
+ * The projects, by name, each with its tasks counted and its time added up.
+ * amountCents is the amount of the project's billable time, which is how
+ * much of its budget is used.
+ *
+ * @server
+ */
+export function listProjects(filter: ProjectFilter = {}): ProjectWithTotals[] {
+  return db.query<ProjectWithTotals>(selectProjects(projectFilter(filter))).all();
+}
+
+/**
+ * One page of the projects that pass a filter, by name, as listProjects
+ * gives them, and how many projects pass the filter. page counts from 1.
+ *
+ * @server
+ */
+export function listProjectsPage(filter: ProjectFilter, page: number, pageSize: number): Paged<ProjectWithTotals> {
+  const where = projectFilter(filter);
+
+  const counted = db.query<{ total: number }>`
+    select count(*)::int as total
+    from workTasks.projects p
+    where ${where}
+  `.firstOrThrow();
+
+  const limit = sql`
+    limit ${pageSize}::int
+    offset ${(page - 1) * pageSize}::int
+  `;
+
+  return {
+    rows: db.query<ProjectWithTotals>(selectProjects(where, limit)).all(),
+    total: counted.total,
+  };
+}
+
+/**
+ * Every project as a select offers it, by name: its id, client, name and
+ * status. With a clientId, the projects of that client.
+ *
+ * @server
+ */
+export function listProjectOptions(clientId?: string): ProjectOption[] {
+  return db.query<ProjectOption>`
+    select
+      p.id,
+      p.clientId,
+      p.name,
+      p.status
+    from workTasks.projects p
+    where ${projectFilter({ clientId })}
+    order by
+      lower(p.name),
+      p.id
+  `.all();
 }
 
 /**

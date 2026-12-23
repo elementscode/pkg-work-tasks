@@ -1,6 +1,13 @@
 import { NotFoundError, ValidationError, test, assert, equal, throws } from "@elements/app";
 import { ProjectStatus, TaskStatus } from "./models";
-import { findProject, listProjects, recordProject, saveProject } from "./projects";
+import {
+  findProject,
+  listProjectOptions,
+  listProjects,
+  listProjectsPage,
+  recordProject,
+  saveProject,
+} from "./projects";
 import { recordTask } from "./tasks";
 import { recordTime } from "./time";
 import { ADA, HARBOR, NORTHWIND, NO_ID, project, setUp } from "./test-data";
@@ -162,6 +169,27 @@ test("projects", () => {
     equal(listProjects({ clientId: HARBOR.id }).map((each) => each.name), ["Audit", "Website"]);
     equal(listProjects({ status: ProjectStatus.Done }).map((each) => each.name), ["Audit"]);
     equal(listProjects({ clientId: NORTHWIND.id, status: ProjectStatus.Done }), []);
+  });
+
+  test("listProjectsPage gives one page by name and the count, and listProjectOptions the names", () => {
+    setUp();
+    project("Website");
+    project("Catalog", NORTHWIND.id);
+    recordProject({ clientId: HARBOR.id, name: "audit", status: ProjectStatus.Done });
+
+    const first = listProjectsPage({}, 1, 2);
+    const second = listProjectsPage({}, 2, 2);
+
+    equal([first.total, second.total], [3, 3]);
+    equal(first.rows.map((each) => each.name), ["audit", "Catalog"]);
+    equal(second.rows.map((each) => each.name), ["Website"]);
+    equal(listProjectsPage({ clientId: HARBOR.id }, 1, 2).total, 2);
+    equal(listProjectsPage({}, 3, 2).rows, []);
+
+    equal(listProjectOptions().map((each) => each.name), ["audit", "Catalog", "Website"]);
+    equal(listProjectOptions(NORTHWIND.id), [
+      { id: first.rows[1].id, clientId: NORTHWIND.id, name: "Catalog", status: ProjectStatus.Active },
+    ]);
   });
 
   test("findProject gives one project with its totals, and refuses an id that names none", () => {

@@ -1,24 +1,28 @@
 import "./style.css";
 import type { ProjectsData, ProjectsFilter } from "./index";
-import { redirect } from "@elements/app";
 import { Badge } from "@elements/ui/badge";
 import { Button, ButtonLink } from "@elements/ui/button";
 import { Card, CardContent } from "@elements/ui/card";
 import { Field } from "@elements/ui/field";
+import { FormRow, FormSection } from "@elements/ui/form-section";
 import { Input } from "@elements/ui/input";
 import { NativeSelect } from "@elements/ui/native-select";
+import { PageHeader } from "@elements/ui/page-header";
 import { Progress } from "@elements/ui/progress";
 import { Table, TableCell, TableHead } from "@elements/ui/table";
+import { TableFrame } from "@elements/ui/table-frame";
+import { ToolbarForm } from "@elements/ui/toolbar";
 import {
   ClientOption,
   PROJECT_STATUSES,
-  ProjectStatus,
   ProjectWithTotals,
   clientName,
   formatCents,
   formatHours,
+  listUrl,
   parseDollars,
   projectStatusName,
+  projectStatusVariant,
 } from "../../models";
 import { saveProject } from "../../projects";
 
@@ -51,44 +55,22 @@ function clientChoices(clients: ClientOption[], first: string): Choice[] {
   return [{ value: "", label: first }].concat(choices);
 }
 
-/** The address of the projects page with a filter, which a link can open. */
-export function projectsUrl(path: string, filter: ProjectsFilter): string {
-  const query: string[] = [];
-
-  if (filter.client !== "") {
-    query.push(`client=${encodeURIComponent(filter.client)}`);
-  }
-
-  if (filter.status !== "") {
-    query.push(`status=${encodeURIComponent(filter.status)}`);
-  }
-
-  if (query.length === 0) {
-    return `${path}/projects`;
-  }
-
-  return `${path}/projects?${query.join("&")}`;
+/**
+ * The address of the projects page with a filter and a page, which a link
+ * can open. Page 1 is left out of the address.
+ */
+export function projectsUrl(path: string, filter: ProjectsFilter, page: number = 1): string {
+  return listUrl(`${path}/projects`, { client: filter.client, status: filter.status }, page);
 }
 
-function onFilterChange(path: string, filter: ProjectsFilter): void {
-  redirect(projectsUrl(path, filter));
+/* A filter that changes asks for the list again with the filters in its
+   address. */
+function submitFilters(event: Event): void {
+  (event.target as HTMLSelectElement).form?.requestSubmit();
 }
 
 function isFiltered(filter: ProjectsFilter): boolean {
   return filter.client !== "" || filter.status !== "";
-}
-
-/** The Badge variant of a project status. */
-export function projectStatusVariant(status: ProjectStatus): "success" | "warning" | "neutral" {
-  if (status === ProjectStatus.Active) {
-    return "success";
-  }
-
-  if (status === ProjectStatus.OnHold) {
-    return "warning";
-  }
-
-  return "neutral";
 }
 
 /** What was used of a budget: "$41,200 of $60,000". */
@@ -107,12 +89,12 @@ function isOver(project: ProjectWithTotals): boolean {
   return project.budgetCents !== null && project.amountCents > project.budgetCents;
 }
 
-function projectCount(projects: ProjectWithTotals[]): string {
-  if (projects.length === 1) {
+function projectCount(total: number): string {
+  if (total === 1) {
     return "1 project";
   }
 
-  return `${projects.length} projects`;
+  return `${total} projects`;
 }
 
 /* An amount a person typed, in whole cents, or null for an empty field. It
@@ -131,8 +113,8 @@ function typedCents(text: string, what: string): number | null {
   return cents;
 }
 
-/* Adds the typed project and puts it in the list by its name. A budget and
-   a rate are sent only by a person who can see them. */
+/* Adds the typed project and puts it in the rows shown, by its name. A
+   budget and a rate are sent only by a person who can see them. */
 function onAdd(data: ProjectsData, form: ProjectForm): void {
   form.saving = true;
   form.error = "";
@@ -155,6 +137,7 @@ function onAdd(data: ProjectsData, form: ProjectForm): void {
     });
 
     data.projects.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+    data.total += 1;
     form.name = "";
     form.budget = "";
     form.rate = "";
@@ -166,16 +149,13 @@ function onAdd(data: ProjectsData, form: ProjectForm): void {
 }
 
 /**
- * The whole content of the projects page: the filters, a form that adds a
- * project, and every project with its open tasks, hours and budget used.
- * data is what the page's load function returns.
+ * The content of the projects page: a form that adds a project, the
+ * filters, and one page of projects, each with its open tasks, hours and
+ * budget used. The filters and the page are in the address. data is what
+ * the page's load function returns.
  */
 <Projects (
   data: ProjectsData,
-  private filter: ProjectsFilter = {
-    client: data.filter.client,
-    status: data.filter.status,
-  },
   private form: ProjectForm = {
     clientId: data.filter.client,
     name: "",
@@ -185,122 +165,137 @@ function onAdd(data: ProjectsData, form: ProjectForm): void {
     saving: false,
   },
 )>
-  <div class="work-tasks-projects stack is-xl">
-    <header class="stack is-xs">
-      <p class="eyebrow">Work</p>
-      <h1>Projects</h1>
-      <p class="lede">{projectCount(data.projects)}</p>
-    </header>
+  <div class="work-tasks-projects stack is-lg">
+    <PageHeader label="Work" title={data.title} />
 
-    <Card e:if={data.canManage} title="Add a project">
+    <Card e:if={data.canManage}>
       <CardContent>
-        <form class="work-tasks-projects-form" onsubmit={() => onAdd(data, form)}>
-          <Field label="Client" class="work-tasks-projects-form-field" reserveError={false}>
-            <NativeSelect
-              name="clientId"
-              value={form.clientId}
-              options={clientChoices(data.clients, "")}
-              placeholder="Choose a client"
-              required
-              block
-            />
-          </Field>
+        <form onsubmit={() => onAdd(data, form)}>
+          <FormSection title="Add a project">
+            <FormRow>
+              <Field label="Client" reserveError={false}>
+                <NativeSelect
+                  name="clientId"
+                  value={form.clientId}
+                  options={clientChoices(data.clients, "")}
+                  placeholder="Choose a client"
+                  required
+                  block
+                />
+              </Field>
 
-          <Field label="Name" class="work-tasks-projects-form-name" reserveError={false}>
-            <Input name="name" value={form.name} placeholder="Website rebuild" required />
-          </Field>
+              <Field label="Name" reserveError={false}>
+                <Input name="name" value={form.name} placeholder="Website rebuild" required />
+              </Field>
+            </FormRow>
 
-          <Field e:if={data.canBill} label="Budget" class="work-tasks-projects-form-field" reserveError={false}>
-            <Input name="budget" value={form.budget} placeholder="60000" inputmode="decimal" />
-          </Field>
+            <FormRow e:if={data.canBill}>
+              <Field label="Budget" reserveError={false}>
+                <Input name="budget" value={form.budget} placeholder="60000" inputmode="decimal" />
+              </Field>
 
-          <Field e:if={data.canBill} label="Hourly rate" class="work-tasks-projects-form-field" reserveError={false}>
-            <Input name="rate" value={form.rate} placeholder="Client's rate" inputmode="decimal" />
-          </Field>
+              <Field label="Hourly rate" reserveError={false}>
+                <Input name="rate" value={form.rate} placeholder="Client's rate" inputmode="decimal" />
+              </Field>
+            </FormRow>
 
-          <Button type="submit" variant="primary" loading={form.saving}>Add project</Button>
+            <Button slot="footer" type="submit" variant="primary" loading={form.saving}>Add project</Button>
+          </FormSection>
+
+          <p class="work-tasks-projects-error" role="alert">{form.error}</p>
         </form>
-
-        <p class="work-tasks-projects-error" role="alert">{form.error}</p>
       </CardContent>
     </Card>
 
-    <div class="work-tasks-projects-filters">
-      <Field label="Client" class="work-tasks-projects-filter" reserveError={false}>
+    <TableFrame
+      page={data.page}
+      pageSize={data.pageSize}
+      total={data.total}
+      href={(page: number) => projectsUrl(data.path, data.filter, page)}
+      filtered={isFiltered(data.filter)}
+      emptyTitle="No projects here yet"
+      emptyDescription="A project groups a client's tasks and can carry a budget."
+    >
+      <ToolbarForm
+        slot="toolbar"
+        action={`${data.path}/projects`}
+        label="Filter projects"
+        summary={projectCount(data.total)}
+      >
         <NativeSelect
           name="client"
-          value={filter.client}
+          value={data.filter.client}
           options={clientChoices(data.clients, "Every client")}
-          block
-          onchange={() => onFilterChange(data.path, filter)}
+          aria-label="Client"
+          onchange={submitFilters}
         />
-      </Field>
 
-      <Field label="Status" class="work-tasks-projects-filter" reserveError={false}>
         <NativeSelect
           name="status"
-          value={filter.status}
+          value={data.filter.status}
           options={STATUS_CHOICES}
-          block
-          onchange={() => onFilterChange(data.path, filter)}
+          aria-label="Status"
+          onchange={submitFilters}
         />
-      </Field>
 
-      <ButtonLink e:if={isFiltered(data.filter)} href={`${data.path}/projects`} variant="ghost">
-        Clear filters
-      </ButtonLink>
-    </div>
+        <ButtonLink
+          slot="actions"
+          variant="ghost"
+          href={`${data.path}/projects`}
+          disabled={!isFiltered(data.filter)}
+        >
+          Clear filters
+        </ButtonLink>
+        <Button slot="actions" type="submit" variant="primary">Filter</Button>
+      </ToolbarForm>
 
-    <p e:if={data.projects.length === 0} class="work-tasks-projects-quiet">
-      No projects here yet. A project groups a client's tasks and can carry a budget.
-    </p>
-
-    <Table e:else label="Projects">
-      <table>
-        <thead>
-          <tr>
-            <TableHead>Project</TableHead>
-            <TableHead>Client</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead align="end">Open tasks</TableHead>
-            <TableHead align="end">Hours</TableHead>
-            <TableHead e:if={data.canBill}>Budget used</TableHead>
-          </tr>
-        </thead>
-        <tbody>
-          <tr e:for={project of data.projects}>
-            <TableCell wrap>
-              <a class="link-action" href={`${data.path}/projects/${project.id}`}>{project.name}</a>
-            </TableCell>
-            <TableCell>
-              <a href={`${data.clientPath}/${project.clientId}`}>{clientName(data.clients, project.clientId)}</a>
-            </TableCell>
-            <TableCell>
-              <Badge variant={projectStatusVariant(project.status)}>{projectStatusName(project.status)}</Badge>
-            </TableCell>
-            <TableCell align="end" class="work-tasks-projects-number">{project.openTaskCount}</TableCell>
-            <TableCell align="end" class="work-tasks-projects-number">{formatHours(project.minutes)}</TableCell>
-            <TableCell e:if={data.canBill}>
-              <div
-                e:if={project.budgetCents !== null}
-                class={["work-tasks-projects-budget", isOver(project) && "is-over"]}
-              >
-                <Progress
-                  value={project.amountCents}
-                  max={project.budgetCents ?? 1}
-                  size="sm"
-                  aria-label={budgetLabel(project)}
-                  getValueLabel={() => budgetText(project, data.currency)}
-                />
-                <span class="work-tasks-projects-budget-text">{budgetText(project, data.currency)}</span>
-              </div>
-              <span e:else class="work-tasks-projects-budget-text">
-                {formatCents(project.amountCents, data.currency, true)}, no budget
-              </span>
-            </TableCell>
-          </tr>
-        </tbody>
-      </table>
-    </Table>
+      <Table label="Projects">
+        <table>
+          <thead>
+            <tr>
+              <TableHead>Project</TableHead>
+              <TableHead>Client</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead align="end">Open tasks</TableHead>
+              <TableHead align="end">Hours</TableHead>
+              <TableHead e:if={data.canBill}>Budget used</TableHead>
+            </tr>
+          </thead>
+          <tbody>
+            <tr e:for={project of data.projects}>
+              <TableCell wrap>
+                <a class="link-action" href={`${data.path}/projects/${project.id}`}>{project.name}</a>
+              </TableCell>
+              <TableCell>
+                <a href={`${data.clientPath}/${project.clientId}`}>{clientName(data.clients, project.clientId)}</a>
+              </TableCell>
+              <TableCell>
+                <Badge variant={projectStatusVariant(project.status)}>{projectStatusName(project.status)}</Badge>
+              </TableCell>
+              <TableCell align="end" class="work-tasks-projects-number">{project.openTaskCount}</TableCell>
+              <TableCell align="end" class="work-tasks-projects-number">{formatHours(project.minutes)}</TableCell>
+              <TableCell e:if={data.canBill}>
+                <div
+                  e:if={project.budgetCents !== null}
+                  class={["work-tasks-projects-budget", isOver(project) && "is-over"]}
+                >
+                  <Progress
+                    value={project.amountCents}
+                    max={project.budgetCents ?? 1}
+                    size="sm"
+                    aria-label={budgetLabel(project)}
+                    getValueLabel={() => budgetText(project, data.currency)}
+                  />
+                  <span class="work-tasks-projects-budget-text">{budgetText(project, data.currency)}</span>
+                </div>
+                <span e:else class="work-tasks-projects-budget-text">
+                  {formatCents(project.amountCents, data.currency, true)}, no budget
+                </span>
+              </TableCell>
+            </tr>
+          </tbody>
+        </table>
+      </Table>
+    </TableFrame>
   </div>
 </Projects>

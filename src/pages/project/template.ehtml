@@ -2,8 +2,10 @@ import "./style.css";
 import type { ProjectData } from "./index";
 import { Badge } from "@elements/ui/badge";
 import { NativeSelect } from "@elements/ui/native-select";
+import { PageHeader } from "@elements/ui/page-header";
 import { Progress } from "@elements/ui/progress";
 import { StatCard } from "@elements/ui/stat-card";
+import { TableFrame } from "@elements/ui/table-frame";
 import {
   PROJECT_STATUSES,
   ProjectStatus,
@@ -13,6 +15,7 @@ import {
   formatDate,
   formatHours,
   projectStatusName,
+  projectStatusVariant,
 } from "../../models";
 import { saveProject } from "../../projects";
 import { TaskBoard } from "../../templates/task-board";
@@ -31,18 +34,6 @@ interface StatusState {
 const STATUS_CHOICES: Choice[] = PROJECT_STATUSES.map((status) => {
   return { value: status, label: projectStatusName(status) };
 });
-
-function statusVariant(status: ProjectStatus): "success" | "warning" | "neutral" {
-  if (status === ProjectStatus.Active) {
-    return "success";
-  }
-
-  if (status === ProjectStatus.OnHold) {
-    return "warning";
-  }
-
-  return "neutral";
-}
 
 function statusValue(project: ProjectWithTotals): string {
   return project.status;
@@ -125,41 +116,37 @@ function taskSummary(project: ProjectWithTotals): string {
 }
 
 /**
- * The whole content of the page of one project: its client and status, its
- * hours and budget, its tasks on a board and its latest time. data is what
- * the page's load function returns.
+ * The content of the page of one project: its client and status, its hours
+ * and budget, its tasks on a board and its latest time. data is what the
+ * page's load function returns.
  */
 <Project (
   data: ProjectData,
   private state: StatusState = { error: "" },
 )>
-  <div class="work-tasks-project stack is-xl">
-    <header class="stack is-xs">
-      <p class="eyebrow"><a href={`${data.path}/projects`}>Projects</a></p>
+  <div class="work-tasks-project stack is-lg">
+    <PageHeader title={data.title} backHref={`${data.path}/projects`} backText="Projects">
+      <Badge slot="badge" variant={projectStatusVariant(data.project.status)}>
+        {projectStatusName(data.project.status)}
+      </Badge>
 
-      <div class="work-tasks-project-head">
-        <h1>{data.project.name}</h1>
-        <Badge variant={statusVariant(data.project.status)}>{projectStatusName(data.project.status)}</Badge>
-
-        <div e:if={data.canManageProject} class="work-tasks-project-status">
-          <NativeSelect
-            name="status"
-            size="sm"
-            value={statusValue(data.project)}
-            options={STATUS_CHOICES}
-            aria-label="Project status"
-            onchange={(event: Event) => onStatusChange(event, data.project, state)}
-          />
-        </div>
-      </div>
-
-      <p class="lede">
+      <p slot="description">
         <a href={`${data.clientPath}/${data.project.clientId}`}>{clientName(data.clients, data.project.clientId)}</a>
         <span e:if={days(data.project) !== ""}> · {days(data.project)}</span>
       </p>
 
+      <NativeSelect
+        e:if={data.canManageProject}
+        slot="actions"
+        name="status"
+        value={statusValue(data.project)}
+        options={STATUS_CHOICES}
+        aria-label="Project status"
+        onchange={(event: Event) => onStatusChange(event, data.project, state)}
+      />
+
       <p class="work-tasks-project-error" role="alert">{state.error}</p>
-    </header>
+    </PageHeader>
 
     <div class="work-tasks-project-stats">
       <StatCard label="Hours" value={formatHours(data.project.minutes)} note={billableNote(data.project)} />
@@ -204,12 +191,16 @@ function taskSummary(project: ProjectWithTotals): string {
         canManage={data.canManageTasks}
         clientId={data.project.clientId}
         projectId={data.project.id}
+        doneLimit={data.doneShown}
       />
     </section>
 
-    <section class="stack is-md">
-      <h2>Recent time</h2>
-
+    <TableFrame
+      title="Recent time"
+      total={data.entryTotal}
+      pageSize={data.entriesShown}
+      emptyTitle="No time is logged on this project yet."
+    >
       <TimeList
         entries={data.entries}
         users={data.users}
@@ -218,8 +209,7 @@ function taskSummary(project: ProjectWithTotals): string {
         canBill={data.canBill}
         showTask
         label="Recent time on this project"
-        empty="No time is logged on this project yet."
       />
-    </section>
+    </TableFrame>
   </div>
 </Project>

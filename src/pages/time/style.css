@@ -1,11 +1,6 @@
-@layer templates {
-  .work-tasks-time-nav {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-  }
+@layer reset, tokens, base, components, templates, utilities, overrides;
 
+@layer templates {
   .work-tasks-time-stats {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));

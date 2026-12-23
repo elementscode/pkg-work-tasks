@@ -4,6 +4,7 @@ import { taskColumns } from "./columns";
 import { allowed, authorize, clientOptions } from "./configure";
 import {
   NewTask,
+  Paged,
   TASK_STATUSES,
   Task,
   TaskFilter,
@@ -87,6 +88,32 @@ export function listTasks(filter: TaskFilter = {}): TaskWithTotals[] {
 }
 
 /**
+ * One page of the tasks that pass a filter, in the order listTasks gives
+ * them, and how many tasks pass the filter. page counts from 1.
+ *
+ * @server
+ */
+export function listTasksPage(filter: TaskFilter, page: number, pageSize: number): Paged<TaskWithTotals> {
+  const where = taskFilter(filter);
+
+  const counted = db.query<{ total: number }>`
+    select count(*)::int as total
+    from workTasks.tasks t
+    where ${where}
+  `.firstOrThrow();
+
+  const limit = sql`
+    limit ${pageSize}::int
+    offset ${(page - 1) * pageSize}::int
+  `;
+
+  return {
+    rows: db.query<TaskWithTotals>(selectTasks(where, limit)).all(),
+    total: counted.total,
+  };
+}
+
+/**
  * The done tasks that pass a filter, the last finished first, and no more
  * than `count` of them. The board's Done column reads it.
  *
@@ -96,6 +123,16 @@ export function listRecentlyDone(filter: TaskFilter, count: number): TaskWithTot
   const done = taskFilter({ ...filter, status: undefined, open: false });
 
   return db.query<TaskWithTotals>(selectTasks(done, sql`limit ${count}::int`)).all();
+}
+
+/**
+ * The tasks a board draws: every open task that passes a filter, then the
+ * `doneCount` done ones finished last.
+ *
+ * @server
+ */
+export function listBoardTasks(filter: TaskFilter, doneCount: number): TaskWithTotals[] {
+  return listTasks({ ...filter, open: true }).concat(listRecentlyDone(filter, doneCount));
 }
 
 /**

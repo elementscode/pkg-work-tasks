@@ -1,10 +1,28 @@
 import "./style.css";
-import type { TasksData, TasksFilter } from "./index";
-import { redirect } from "@elements/app";
-import { ButtonLink } from "@elements/ui/button";
-import { Field } from "@elements/ui/field";
+import type { TasksData, TasksFilter, TasksView } from "./index";
+import { Badge } from "@elements/ui/badge";
+import { Button, ButtonLink } from "@elements/ui/button";
 import { NativeSelect } from "@elements/ui/native-select";
-import { ClientOption, ProjectOption, TaskStatus, TaskWithTotals, UserOption } from "../../models";
+import { PageHeader } from "@elements/ui/page-header";
+import { Table, TableCell, TableHead } from "@elements/ui/table";
+import { TableFrame } from "@elements/ui/table-frame";
+import { Tabs, TabsList, TabsTriggerLink } from "@elements/ui/tabs";
+import { ToolbarForm } from "@elements/ui/toolbar";
+import {
+  ClientOption,
+  ProjectOption,
+  TaskStatus,
+  TaskWithTotals,
+  UserOption,
+  clientName,
+  formatDay,
+  formatHours,
+  isPastDue,
+  listUrl,
+  taskStatusName,
+  taskStatusVariant,
+  userName,
+} from "../../models";
 import { TaskBoard } from "../../templates/task-board";
 
 interface Choice {
@@ -37,42 +55,45 @@ function assigneeChoices(users: UserOption[], currentUserId: string | null): Cho
   return first.concat(users.map((user) => ({ value: user.id, label: user.name })));
 }
 
-/** The address of the board with a filter, which a link can open. */
-export function boardUrl(path: string, filter: TasksFilter): string {
-  const query: string[] = [];
-
-  if (filter.client !== "") {
-    query.push(`client=${encodeURIComponent(filter.client)}`);
-  }
-
-  if (filter.project !== "") {
-    query.push(`project=${encodeURIComponent(filter.project)}`);
-  }
-
-  if (filter.assignee !== "") {
-    query.push(`assignee=${encodeURIComponent(filter.assignee)}`);
-  }
-
-  if (query.length === 0) {
-    return `${path}/tasks`;
-  }
-
-  return `${path}/tasks?${query.join("&")}`;
+/**
+ * The address of the tasks page with a filter, which a link can open. The
+ * board and page 1 are left out of the address.
+ */
+export function tasksUrl(path: string, filter: TasksFilter, view: TasksView = "board", page: number = 1): string {
+  return listUrl(
+    `${path}/tasks`,
+    {
+      view: view === "list" ? "list" : "",
+      client: filter.client,
+      project: filter.project,
+      assignee: filter.assignee,
+    },
+    page,
+  );
 }
+
+const NO_FILTER: TasksFilter = { client: "", project: "", assignee: "" };
 
 function isFiltered(filter: TasksFilter): boolean {
   return filter.client !== "" || filter.project !== "" || filter.assignee !== "";
 }
 
-/* Opens the board with the chosen filters in its address. */
-function onFilterChange(path: string, filter: TasksFilter): void {
-  redirect(boardUrl(path, filter));
+/* A filter that changes asks for the page again with the filters in its
+   address. */
+function submitFilters(event: Event): void {
+  (event.target as HTMLSelectElement).form?.requestSubmit();
 }
 
 /* A project belongs to one client, so a new client clears the project. */
-function onClientChange(path: string, filter: TasksFilter): void {
-  filter.project = "";
-  onFilterChange(path, filter);
+function onClientChange(event: Event): void {
+  const form = (event.target as HTMLSelectElement).form;
+  const project = form?.elements.namedItem("project") as HTMLSelectElement | null;
+
+  if (project) {
+    project.value = "";
+  }
+
+  form?.requestSubmit();
 }
 
 function openCount(tasks: TaskWithTotals[]): string {
@@ -85,62 +106,76 @@ function openCount(tasks: TaskWithTotals[]): string {
   return `${open} open tasks`;
 }
 
+function taskCount(total: number): string {
+  if (total === 1) {
+    return "1 task";
+  }
+
+  return `${total} tasks`;
+}
+
+/* What the row of filters says at its end: the open tasks of the board, or
+   how many tasks the list has on every page together. */
+function summary(data: TasksData): string {
+  return data.view === "board" ? openCount(data.tasks) : taskCount(data.total);
+}
+
 /**
- * The whole content of the tasks page: the filters, the quick add and the
- * board. data is what the page's load function returns.
+ * The content of the tasks page: the filters, then the board with its
+ * quick add, or with `view=list` a table of every task, one page at a time.
+ * data is what the page's load function returns.
  */
-<Tasks (
-  data: TasksData,
-  private filter: TasksFilter = {
-    client: data.filter.client,
-    project: data.filter.project,
-    assignee: data.filter.assignee,
-  },
-)>
-  <div class="work-tasks-tasks stack is-xl">
-    <header class="stack is-xs">
-      <p class="eyebrow">Work</p>
-      <h1>Tasks</h1>
-      <p class="lede">{openCount(data.tasks)}</p>
-    </header>
+<Tasks (data: TasksData)>
+  <div class="work-tasks-tasks stack is-lg">
+    <PageHeader label="Work" title={data.title}>
+      <Tabs value={data.view}>
+        <TabsList label="View">
+          <TabsTriggerLink value="board" href={tasksUrl(data.path, data.filter, "board")}>Board</TabsTriggerLink>
+          <TabsTriggerLink value="list" href={tasksUrl(data.path, data.filter, "list")}>List</TabsTriggerLink>
+        </TabsList>
+      </Tabs>
+    </PageHeader>
 
-    <div class="work-tasks-tasks-filters">
-      <Field label="Client" class="work-tasks-tasks-filter" reserveError={false}>
-        <NativeSelect
-          name="client"
-          value={filter.client}
-          options={clientChoices(data.clients)}
-          block
-          onchange={() => onClientChange(data.path, filter)}
-        />
-      </Field>
+    <ToolbarForm action={`${data.path}/tasks`} label="Filter tasks" summary={summary(data)}>
+      <input e:if={data.view === "list"} type="hidden" name="view" value="list">
 
-      <Field label="Project" class="work-tasks-tasks-filter" reserveError={false}>
-        <NativeSelect
-          name="project"
-          value={filter.project}
-          options={projectChoices(data.projects, filter.client)}
-          block
-          onchange={() => onFilterChange(data.path, filter)}
-        />
-      </Field>
+      <NativeSelect
+        name="client"
+        value={data.filter.client}
+        options={clientChoices(data.clients)}
+        aria-label="Client"
+        onchange={onClientChange}
+      />
 
-      <Field label="Assignee" class="work-tasks-tasks-filter" reserveError={false}>
-        <NativeSelect
-          name="assignee"
-          value={filter.assignee}
-          options={assigneeChoices(data.users, data.currentUserId)}
-          block
-          onchange={() => onFilterChange(data.path, filter)}
-        />
-      </Field>
+      <NativeSelect
+        name="project"
+        value={data.filter.project}
+        options={projectChoices(data.projects, data.filter.client)}
+        aria-label="Project"
+        onchange={submitFilters}
+      />
 
-      <ButtonLink e:if={isFiltered(data.filter)} href={`${data.path}/tasks`} variant="ghost">
+      <NativeSelect
+        name="assignee"
+        value={data.filter.assignee}
+        options={assigneeChoices(data.users, data.currentUserId)}
+        aria-label="Assignee"
+        onchange={submitFilters}
+      />
+
+      <ButtonLink
+        slot="actions"
+        variant="ghost"
+        href={tasksUrl(data.path, NO_FILTER, data.view)}
+        disabled={!isFiltered(data.filter)}
+      >
         Clear filters
       </ButtonLink>
-    </div>
+      <Button slot="actions" type="submit" variant="primary">Filter</Button>
+    </ToolbarForm>
 
     <TaskBoard
+      e:if={data.view === "board"}
       tasks={data.tasks}
       clients={data.clients}
       users={data.users}
@@ -152,5 +187,53 @@ function openCount(tasks: TaskWithTotals[]): string {
       defaultProjectId={data.filter.project}
       doneLimit={data.doneShown}
     />
+
+    <TableFrame
+      e:else
+      page={data.page}
+      pageSize={data.pageSize}
+      total={data.total}
+      href={(page: number) => tasksUrl(data.path, data.filter, "list", page)}
+      filtered={isFiltered(data.filter)}
+    >
+      <Table label="Tasks">
+        <table>
+          <thead>
+            <tr>
+              <TableHead>Task</TableHead>
+              <TableHead>Client</TableHead>
+              <TableHead>Project</TableHead>
+              <TableHead>Assignee</TableHead>
+              <TableHead>Due</TableHead>
+              <TableHead align="end">Hours</TableHead>
+              <TableHead>Status</TableHead>
+            </tr>
+          </thead>
+          <tbody>
+            <tr e:for={task of data.tasks}>
+              <TableCell wrap class="work-tasks-tasks-title">
+                <a class="link-action" href={`${data.path}/tasks/${task.id}`}>{task.title}</a>
+              </TableCell>
+              <TableCell>
+                <a href={`${data.clientPath}/${task.clientId}`}>{clientName(data.clients, task.clientId)}</a>
+              </TableCell>
+              <TableCell>
+                <a e:if={task.projectId !== null} href={`${data.path}/projects/${task.projectId}`}>
+                  {task.projectName}
+                </a>
+              </TableCell>
+              <TableCell>{task.assigneeUserId === null ? "" : userName(data.users, task.assigneeUserId)}</TableCell>
+              <TableCell class={isPastDue(task, data.today) ? "work-tasks-tasks-late" : ""}>
+                {task.dueOn === null ? "" : formatDay(task.dueOn)}
+              </TableCell>
+              <TableCell align="end" class="work-tasks-tasks-number">{formatHours(task.minutes)}</TableCell>
+              <TableCell>
+                <Badge variant={taskStatusVariant(task.status)}>{taskStatusName(task.status)}</Badge>
+              </TableCell>
+            </tr>
+          </tbody>
+        </table>
+      </Table>
+    </TableFrame>
   </div>
 </Tasks>

@@ -5,9 +5,9 @@ import { Project } from "./pages/project/template";
 import projectsLoad from "./pages/projects";
 import { Projects, budgetText, projectsUrl } from "./pages/projects/template";
 import taskLoad from "./pages/task";
-import { Task } from "./pages/task/template";
+import { Task, taskUrl } from "./pages/task/template";
 import tasksLoad from "./pages/tasks";
-import { Tasks, boardUrl } from "./pages/tasks/template";
+import { Tasks, tasksUrl } from "./pages/tasks/template";
 import timeLoad from "./pages/time";
 import { Time } from "./pages/time/template";
 import unbilledLoad from "./pages/unbilled";
@@ -73,7 +73,7 @@ test("pages", () => {
 
     const page = new Tasks({ data }).toHtml();
 
-    assert(page.includes("<h1>Tasks</h1>"), "the page has its heading");
+    assert(page.includes(">Tasks</h1>"), "the page has its heading");
     assert(links(page).includes(`/w/tasks/${made.home.id}`), "a card links to its task");
     assert(page.includes("Harbor Dental · Website"), "a card names its client and project");
     assert(page.includes("Past due"), "a late task is marked");
@@ -114,11 +114,46 @@ test("pages", () => {
     equal(data.doneShown, 20);
   });
 
-  test("a link to a filtered board carries the filter", () => {
-    equal(boardUrl("/w", { client: "", project: "", assignee: "" }), "/w/tasks");
-    equal(boardUrl("/w", { client: HARBOR.id, project: "", assignee: "me" }), `/w/tasks?client=${HARBOR.id}&assignee=me`);
+  test("a link to a filtered page carries the filter, the view and the page", () => {
+    const mine = { client: HARBOR.id, project: "", assignee: "me" };
+
+    equal(tasksUrl("/w", { client: "", project: "", assignee: "" }), "/w/tasks");
+    equal(tasksUrl("/w", mine), `/w/tasks?client=${HARBOR.id}&assignee=me`);
+    equal(tasksUrl("/w", mine, "list", 3), `/w/tasks?view=list&client=${HARBOR.id}&assignee=me&page=3`);
     equal(projectsUrl("/w", { client: "", status: "" }), "/w/projects");
     equal(projectsUrl("/w", { client: HARBOR.id, status: "onHold" }), `/w/projects?client=${HARBOR.id}&status=onHold`);
+    equal(projectsUrl("/w", { client: "", status: "done" }, 2), "/w/projects?status=done&page=2");
+    equal(taskUrl("/w", NO_ID), `/w/tasks/${NO_ID}`);
+    equal(taskUrl("/w", NO_ID, 2), `/w/tasks/${NO_ID}?page=2`);
+  });
+
+  test("the list of tasks reads one page of every task, done ones included", () => {
+    setUp({}, PATHS);
+
+    for (let index = 0; index < 52; index++) {
+      recordTask({ clientId: HARBOR.id, title: `Finished ${index}`, status: TaskStatus.Done });
+    }
+
+    const open = recordTask({ clientId: NORTHWIND.id, title: "Open" });
+    const first = tasksLoad(request({}, { view: "list" }), RESPONSE);
+    const second = tasksLoad(request({}, { view: "list", page: "2" }), RESPONSE);
+
+    equal([first.view, first.page, first.pageSize, first.total], ["list", 1, 50, 53]);
+    equal(first.tasks.length, 50);
+    equal(first.tasks[0].id, open.id);
+    equal([second.page, second.tasks.length], [2, 3]);
+    equal(first.tasks.concat(second.tasks).map((task) => task.id).filter((id, at, ids) => ids.indexOf(id) !== at), []);
+
+    // A page past the last one shows the last, and text that is no page is page 1.
+    equal(tasksLoad(request({}, { view: "list", page: "9" }), RESPONSE).page, 2);
+    equal(tasksLoad(request({}, { view: "list", page: "x" }), RESPONSE).page, 1);
+    equal(tasksLoad(request({}, { view: "list", client: NORTHWIND.id }), RESPONSE).total, 1);
+    equal(tasksLoad(request({}, { view: "grid" }), RESPONSE).view, "board");
+
+    const page = new Tasks({ data: second }).toHtml();
+
+    assert(links(page).includes("/w/tasks?view=list"), "the first page of the list is linked");
+    assert(!page.includes("What needs doing"), "the list has no quick add");
   });
 
   test("without ManageTasks the board has no quick add", () => {
@@ -150,7 +185,8 @@ test("pages", () => {
 
     const page = new Task({ data }).toHtml();
 
-    assert(page.includes("<h1>Home page</h1>"), "the page is headed by the task");
+    equal([data.page, data.pageSize, data.entryTotal], [1, 25, 2]);
+    assert(page.includes(">Home page</h1>"), "the page is headed by the task");
     assert(links(page).includes(`/c/${HARBOR.id}`), "the client links to the clients path");
     assert(links(page).includes(`/w/projects/${made.website.id}`), "the project links to its page");
     assert(links(page).includes("/w/tasks"), "the page links back to the board");
@@ -206,7 +242,8 @@ test("pages", () => {
 
     const page = new Projects({ data }).toHtml();
 
-    assert(page.includes("<h1>Projects</h1>"), "the page has its heading");
+    equal([data.page, data.pageSize, data.total], [1, 50, 2]);
+    assert(page.includes(">Projects</h1>"), "the page has its heading");
     assert(links(page).includes(`/w/projects/${made.website.id}`), "a project links to its page");
     assert(links(page).includes(`/c/${NORTHWIND.id}`), "a client links to the clients path");
     assert(page.includes("$500 of $60,000"), "the budget used is written out");
@@ -226,6 +263,40 @@ test("pages", () => {
     equal(names({ status: "onHold" }), ["Audit"]);
     equal(names({ status: "archived" }), ["Audit", "Website"]);
     equal(projectsLoad(request({}, { status: "archived", client: "x" }), RESPONSE).filter, { client: "", status: "" });
+  });
+
+  test("the projects page reads one page of projects by name, and the project page the latest time", () => {
+    setUp({}, PATHS);
+
+    for (let index = 0; index < 52; index++) {
+      recordProject({ clientId: HARBOR.id, name: `Project ${String(index).padStart(2, "0")}` });
+    }
+
+    const first = projectsLoad(request(), RESPONSE);
+    const second = projectsLoad(request({}, { page: "2" }), RESPONSE);
+
+    equal([first.page, first.total, first.projects.length], [1, 52, 50]);
+    equal(first.projects[0].name, "Project 00");
+    equal(second.projects.map((project) => project.name), ["Project 50", "Project 51"]);
+    equal(projectsLoad(request({}, { page: "7" }), RESPONSE).page, 2);
+    equal(projectsLoad(request({}, { client: NORTHWIND.id }), RESPONSE).total, 0);
+
+    const task = recordTask({ clientId: HARBOR.id, projectId: first.projects[0].id, title: "Plan" });
+
+    for (let index = 0; index < 27; index++) {
+      recordTime({ taskId: task.id, userId: ADA.id, workedOn: addDays("2026-01-01", index), minutes: 30 });
+    }
+
+    const project = projectLoad(request({ id: first.projects[0].id }), RESPONSE);
+
+    equal([project.entries.length, project.entryTotal], [20, 27]);
+    equal(project.entries[0].workedOn, "2026-01-27");
+
+    const time = taskLoad(request({ id: task.id }, { page: "2" }), RESPONSE);
+
+    equal([time.page, time.entries.length, time.entryTotal], [2, 2, 27]);
+    equal(time.entries.map((entry) => entry.workedOn), ["2026-01-02", "2026-01-01"]);
+    equal(taskLoad(request({ id: task.id }, { page: "5" }), RESPONSE).page, 2);
   });
 
   test("without the Bill action the projects page shows hours and no money", () => {
@@ -260,7 +331,8 @@ test("pages", () => {
 
     const page = new Project({ data }).toHtml();
 
-    assert(page.includes("<h1>Website</h1>"), "the page is headed by the project");
+    equal([data.entriesShown, data.entryTotal, data.doneShown], [20, 2, 20]);
+    assert(page.includes(">Website</h1>"), "the page is headed by the project");
     assert(links(page).includes(`/c/${HARBOR.id}`), "the client links to the clients path");
     assert(links(page).includes("/w/projects"), "the page links back to the projects");
     assert(links(page).includes(`/w/tasks/${made.home.id}`), "a task links to its page");
@@ -288,7 +360,7 @@ test("pages", () => {
 
     const page = new Time({ data }).toHtml();
 
-    assert(page.includes("<h1>Time</h1>"), "the page has its heading");
+    assert(page.includes(">Time</h1>"), "the page has its heading");
     assert(links(page).includes(`/w/time?week=${addDays(MONDAY, -7)}`), "the previous week is linked");
     assert(links(page).includes(`/w/time?week=${addDays(MONDAY, 7)}`), "the next week is linked");
     assert(links(page).includes(`/w/tasks/${made.home.id}`), "an entry links to its task");
@@ -343,7 +415,7 @@ test("pages", () => {
 
     const page = new Unbilled({ data }).toHtml();
 
-    assert(page.includes("<h1>Unbilled</h1>"), "the page has its heading");
+    assert(page.includes(">Unbilled</h1>"), "the page has its heading");
     assert(links(page).includes(`/c/${NORTHWIND.id}`), "a client links to the clients path");
     assert(links(page).includes(`/w/tasks/${made.home.id}`), "a line links to its task");
     assert(page.includes("Northwind Supply"), "the client is named");

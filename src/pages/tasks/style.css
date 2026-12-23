@@ -1,20 +1,17 @@
+@layer reset, tokens, base, components, templates, utilities, overrides;
+
 @layer templates {
-  /* The three filters side by side. On a narrow screen each takes a line. */
-  .work-tasks-tasks-filters {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: var(--space-3);
+  /* A task's title wraps, but never into a column too narrow to read. */
+  .work-tasks-tasks-title {
+    min-width: 12rem;
   }
 
-  .work-tasks-tasks-filter {
-    flex: 0 1 14rem;
-    min-width: 10rem;
+  .work-tasks-tasks-number {
+    font-variant-numeric: tabular-nums lining-nums;
   }
 
-  @media (max-width: 640px) {
-    .work-tasks-tasks-filter {
-      flex-basis: 100%;
-    }
+  .work-tasks-tasks-late {
+    color: var(--danger-ink);
+    font-weight: var(--weight-medium);
   }
 }

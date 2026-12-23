@@ -6,6 +6,7 @@ import { Button } from "@elements/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@elements/ui/collapsible";
 import { Empty } from "@elements/ui/empty";
 import { Icon } from "@elements/ui/icon";
+import { PageHeader } from "@elements/ui/page-header";
 import { Table, TableCell, TableHead } from "@elements/ui/table";
 import {
   UnbilledLine,
@@ -106,12 +107,8 @@ function onCreateInvoice(row: UnbilledRow, state: InvoiceState): void {
   data: UnbilledData,
   private state: InvoiceState = { clientId: "", error: "" },
 )>
-  <div class="work-tasks-unbilled stack is-xl">
-    <header class="stack is-xs">
-      <p class="eyebrow">Work</p>
-      <h1>Unbilled</h1>
-      <p class="lede">{summary(data)}</p>
-    </header>
+  <div class="work-tasks-unbilled stack is-lg">
+    <PageHeader label="Work" title={data.title} description={summary(data)} />
 
     <p e:if={!data.canCreateInvoice} class="work-tasks-unbilled-note">
       To create invoices from this page, the app passes a createInvoice hook to workTasks.configure().

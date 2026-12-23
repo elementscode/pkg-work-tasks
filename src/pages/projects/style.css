@@ -1,34 +1,6 @@
+@layer reset, tokens, base, components, templates, utilities, overrides;
+
 @layer templates {
-  .work-tasks-projects-filters {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: var(--space-3);
-  }
-
-  .work-tasks-projects-filter {
-    flex: 0 1 14rem;
-    min-width: 10rem;
-  }
-
-  /* The fields of a new project side by side, with the button on their line. */
-  .work-tasks-projects-form {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: var(--space-3);
-  }
-
-  .work-tasks-projects-form-name {
-    flex: 2 1 14rem;
-    min-width: 0;
-  }
-
-  .work-tasks-projects-form-field {
-    flex: 1 1 9rem;
-    min-width: 0;
-  }
-
   /* The line a refused write is explained on. It keeps its height while empty. */
   .work-tasks-projects-error {
     min-height: calc(var(--text-sm) * var(--leading-body));
@@ -39,10 +11,6 @@
 
   .work-tasks-projects-number {
     font-variant-numeric: tabular-nums lining-nums;
-  }
-
-  .work-tasks-projects-quiet {
-    color: var(--ink-soft);
   }
 
   /* The bar of a budget with what was used under it. */
@@ -65,11 +33,5 @@
 
   .work-tasks-projects-budget.is-over .work-tasks-projects-budget-text {
     color: var(--danger-ink);
-  }
-
-  @media (max-width: 640px) {
-    .work-tasks-projects-filter {
-      flex-basis: 100%;
-    }
   }
 }

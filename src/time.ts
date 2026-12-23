@@ -4,6 +4,7 @@ import { entryCentsSql, timeEntryColumns } from "./columns";
 import { allowed, authorize, currentUser } from "./configure";
 import {
   NewTimeEntry,
+  Paged,
   TimeEntry,
   TimeEntryChanges,
   TimeEntryFilter,
@@ -198,14 +199,8 @@ export function deleteTimeEntry(id: string): void {
   `;
 }
 
-/**
- * The time entries that pass a filter, the latest day first, each with its
- * task, project, client and amount. unbilled true keeps the billable
- * entries no invoice has billed.
- *
- * @server
- */
-export function listTimeEntries(filter: TimeEntryFilter = {}): TimeEntryRow[] {
+/* The where clause of a time entry filter. */
+function timeFilter(filter: TimeEntryFilter): Sql {
   const filters: Sql[] = [sql`true`];
 
   if (filter.userId !== undefined) {
@@ -236,7 +231,13 @@ export function listTimeEntries(filter: TimeEntryFilter = {}): TimeEntryRow[] {
     filters.push(sql`e.billable and e.invoiceLineId is null`);
   }
 
-  return db.query<TimeEntryRow>`
+  return sql.join(filters, sql` and `);
+}
+
+/* The time entries that pass a where clause, the latest day first, each
+   with its task, project, client and amount. */
+function selectTimeEntries(where: Sql, limit: Sql = sql``): Sql {
+  return sql`
     select
       ${timeEntryColumns()},
       t.title as taskTitle,
@@ -247,27 +248,50 @@ export function listTimeEntries(filter: TimeEntryFilter = {}): TimeEntryRow[] {
     from workTasks.timeEntries e
     join workTasks.tasks t on t.id = e.taskId
     left join workTasks.projects p on p.id = t.projectId
-    where ${sql.join(filters, sql` and `)}
+    where ${where}
     order by
       e.workedOn desc,
       e.createdAt desc,
       e.id
-  `.all();
+    ${limit}
+  `;
 }
 
 /**
- * One time entry as listTimeEntries gives it. A page adds it to its rows
- * after a write.
+ * The time entries that pass a filter, the latest day first, each with its
+ * task, project, client and amount. unbilled true keeps the billable
+ * entries no invoice has billed.
  *
  * @server
  */
-export function findTimeEntryRow(id: string): TimeEntryRow {
-  const stored = readTimeEntry(id);
-  const row = listTimeEntries({ taskId: stored.taskId }).find((each) => each.id === stored.id);
+export function listTimeEntries(filter: TimeEntryFilter = {}): TimeEntryRow[] {
+  return db.query<TimeEntryRow>(selectTimeEntries(timeFilter(filter))).all();
+}
 
-  if (!row) {
-    throw new NotFoundError("No time entry has that id.");
-  }
+/**
+ * One page of the time entries that pass a filter, the latest day first,
+ * as listTimeEntries gives them, and how many entries pass the filter.
+ * page counts from 1.
+ *
+ * @server
+ */
+export function listTimeEntriesPage(filter: TimeEntryFilter, page: number, pageSize: number): Paged<TimeEntryRow> {
+  const where = timeFilter(filter);
 
-  return row;
+  const counted = db.query<{ total: number }>`
+    select count(*)::int as total
+    from workTasks.timeEntries e
+    join workTasks.tasks t on t.id = e.taskId
+    where ${where}
+  `.firstOrThrow();
+
+  const limit = sql`
+    limit ${pageSize}::int
+    offset ${(page - 1) * pageSize}::int
+  `;
+
+  return {
+    rows: db.query<TimeEntryRow>(selectTimeEntries(where, limit)).all(),
+    total: counted.total,
+  };
 }

@@ -1,3 +1,5 @@
+@layer reset, tokens, base, components, templates, utilities, overrides;
+
 @layer templates {
   /* The details beside the time. On a narrow screen the time goes under. */
   .work-tasks-task-panels {
@@ -7,37 +9,8 @@
     align-items: start;
   }
 
-  .work-tasks-task-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-3);
-  }
-
-  .work-tasks-task-head h1 {
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .work-tasks-task-form {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-3) var(--space-4);
-  }
-
-  .work-tasks-task-wide {
-    grid-column: 1 / -1;
-  }
-
-  /* The button and what the last save said, on one line that keeps its
+  /* What the last save or the last logged time said. The line keeps its
      height while it says nothing. */
-  .work-tasks-task-actions {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    min-height: var(--control-height);
-  }
-
   .work-tasks-task-said {
     min-height: calc(var(--text-sm) * var(--leading-body));
     margin: 0;
@@ -49,25 +22,25 @@
     color: var(--danger-ink);
   }
 
-  /* The fields of a time entry on one line, the note taking what is left. */
+  /* The form that logs time: a row of fields, then the line a refused
+     entry is explained on. */
   .work-tasks-task-log {
     display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: var(--space-3);
+    flex-direction: column;
+    gap: var(--space-1);
   }
 
-  .work-tasks-task-log-day {
+  /* The widths of the row's fields. The note takes what is left. */
+  .work-tasks-task-log .work-tasks-task-log-day {
     flex: 0 1 10rem;
   }
 
-  .work-tasks-task-log-hours {
+  .work-tasks-task-log .work-tasks-task-log-hours {
     flex: 0 1 6rem;
   }
 
-  .work-tasks-task-log-note {
+  .work-tasks-task-log .work-tasks-task-log-note {
     flex: 1 1 12rem;
-    min-width: 0;
   }
 
   .work-tasks-task-log-billable {
@@ -79,12 +52,6 @@
 
   @media (max-width: 60rem) {
     .work-tasks-task-panels {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-
-  @media (max-width: 640px) {
-    .work-tasks-task-form {
       grid-template-columns: minmax(0, 1fr);
     }
   }

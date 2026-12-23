@@ -7,12 +7,18 @@ import {
   TimeEntryRow,
   UserOption,
   WorkTasksAction,
+  lastPage,
   localDay,
+  pageNumber,
 } from "../../models";
-import { pageContext, projectOptions } from "../../page-data";
+import { pageContext } from "../../page-data";
+import { listProjectOptions } from "../../projects";
 import { findTask } from "../../tasks";
-import { listTimeEntries } from "../../time";
+import { listTimeEntriesPage } from "../../time";
 import { taskWithoutMoney, timeWithoutMoney } from "../../viewer";
+
+/** How many time entries one page of the task's time shows. */
+export const TASK_TIME_PAGE_SIZE = 25;
 
 /**
  * What the page of one task shows. title is the page's title, for the app's
@@ -32,8 +38,15 @@ export interface TaskData {
   /** The projects of the task's client, which the form offers. */
   projects: ProjectOption[];
 
-  /** The task's time, the latest day first. */
+  /** One page of the task's time, the latest day first. */
   entries: TimeEntryRow[];
+
+  /** The page of the task's time shown, counted from 1. */
+  page: number;
+  pageSize: number;
+
+  /** How many time entries the task has. */
+  entryTotal: number;
 
   /**
    * Whether the person has the Bill action. Without it the task has no
@@ -47,8 +60,9 @@ export interface TaskData {
 
 /**
  * Loads the page of the task whose id is `req.params.id`. An app routes it
- * at `<path>/tasks/:id`. It throws a NotFoundError when no task has the id.
- * It has a route's signature, so an app's route passes its own req and res.
+ * at `<path>/tasks/:id`. The query's `page` is the page of the task's time.
+ * It throws a NotFoundError when no task has the id. It has a route's
+ * signature, so an app's route passes its own req and res.
  *
  * @server
  */
@@ -58,7 +72,15 @@ export default function load(req: Request, res: Response): TaskData {
   const options = workTasksOptions();
   const context = pageContext();
   const task = findTask(String(req.params?.id ?? ""));
-  const entries = listTimeEntries({ taskId: task.id });
+
+  let page = pageNumber(req.query?.page);
+  let time = listTimeEntriesPage({ taskId: task.id }, page, TASK_TIME_PAGE_SIZE);
+
+  // A page past the last one, as an old link can ask for, shows the last.
+  if (time.rows.length === 0 && time.total > 0) {
+    page = lastPage(time.total, TASK_TIME_PAGE_SIZE);
+    time = listTimeEntriesPage({ taskId: task.id }, page, TASK_TIME_PAGE_SIZE);
+  }
 
   return {
     title: task.title,
@@ -69,8 +91,11 @@ export default function load(req: Request, res: Response): TaskData {
     task: context.canBill ? task : taskWithoutMoney(task),
     clients: context.clients,
     users: context.users,
-    projects: projectOptions(task.clientId),
-    entries: context.canBill ? entries : entries.map(timeWithoutMoney),
+    projects: listProjectOptions(task.clientId),
+    entries: context.canBill ? time.rows : time.rows.map(timeWithoutMoney),
+    page,
+    pageSize: TASK_TIME_PAGE_SIZE,
+    entryTotal: time.total,
     canBill: context.canBill,
     canManage: context.canManageTasks,
     canLogTime: context.canLogTime,

@@ -1,6 +1,5 @@
 import { allowed, clientOptions, userOptions } from "./configure";
-import { ClientOption, ProjectOption, UserOption, WorkTasksAction } from "./models";
-import { listProjects } from "./projects";
+import { ClientOption, UserOption, WorkTasksAction } from "./models";
 import { clientWithoutMoney } from "./viewer";
 
 /* What every page of the package reads before it draws. */
@@ -34,15 +33,4 @@ export function pageContext(): PageContext {
     canManageProjects: allowed(WorkTasksAction.ManageProjects),
     canLogTime: allowed(WorkTasksAction.LogTime) || allowed(WorkTasksAction.ManageTime),
   };
-}
-
-/**
- * Every project as a select offers it: its id, client, name and status.
- *
- * @server
- */
-export function projectOptions(clientId?: string): ProjectOption[] {
-  return listProjects({ clientId }).map((project) => {
-    return { id: project.id, clientId: project.clientId, name: project.name, status: project.status };
-  });
 }

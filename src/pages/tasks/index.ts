@@ -1,15 +1,36 @@
 import { Request, Response } from "@elements/app";
 import { isId } from "../../checks";
 import { authorize, currentUser, workTasksOptions } from "../../configure";
-import { ClientOption, ProjectOption, TaskFilter, TaskWithTotals, UserOption, WorkTasksAction, localDay } from "../../models";
-import { pageContext, projectOptions } from "../../page-data";
-import { listRecentlyDone, listTasks } from "../../tasks";
+import {
+  ClientOption,
+  ProjectOption,
+  TaskFilter,
+  TaskWithTotals,
+  UserOption,
+  WorkTasksAction,
+  lastPage,
+  localDay,
+  pageNumber,
+} from "../../models";
+import { pageContext } from "../../page-data";
+import { listProjectOptions } from "../../projects";
+import { listBoardTasks, listTasksPage } from "../../tasks";
 import { taskWithoutMoney } from "../../viewer";
 
 /* The most done tasks the board's Done column shows, the last finished first. */
 const DONE_SHOWN = 20;
 
-/** The board's filters as the query string holds them. Empty is no filter. */
+/** How many tasks one page of the list shows. */
+export const TASKS_PAGE_SIZE = 50;
+
+/**
+ * How the tasks are drawn. The board has every open task and the done ones
+ * finished last. The list has every task, done ones included, one page at a
+ * time.
+ */
+export type TasksView = "board" | "list";
+
+/** The page's filters as the query string holds them. Empty is no filter. */
 export interface TasksFilter {
   /** A client's id. */
   client: string;
@@ -31,14 +52,25 @@ export interface TasksData {
   path: string;
   clientPath: string;
   today: string;
+  view: TasksView;
   clients: ClientOption[];
   users: UserOption[];
   projects: ProjectOption[];
 
-  /** Every open task that passes the filter, and the done ones finished last. */
+  /**
+   * On the board, every open task that passes the filter and the done ones
+   * finished last. In the list, one page of the tasks that pass the filter.
+   */
   tasks: TaskWithTotals[];
   filter: TasksFilter;
   doneShown: number;
+
+  /** The page of the list, counted from 1. The board has one page. */
+  page: number;
+  pageSize: number;
+
+  /** In the list, how many tasks pass the filter. On the board, how many it holds. */
+  total: number;
   canManage: boolean;
 
   /** The current user's id, or null. With one, the assignee filter offers "Me". */
@@ -50,9 +82,11 @@ function idOrNone(value: unknown): string {
 }
 
 /**
- * Loads the tasks board. The query narrows it: `client` and `project` are
- * ids, and `assignee` is a person's id or `me` for the current user. It has
- * a route's signature, so an app's route passes its own req and res.
+ * Loads the tasks page. The query narrows it: `client` and `project` are
+ * ids, and `assignee` is a person's id or `me` for the current user.
+ * `view=list` shows every task in a table, one page at a time, and `page`
+ * is the page of that table. It has a route's signature, so an app's route
+ * passes its own req and res.
  *
  * @server
  */
@@ -63,6 +97,7 @@ export default function load(req: Request, res: Response): TasksData {
   const context = pageContext();
   const me = currentUser();
   const query = req.query ?? {};
+  const view: TasksView = query.view === "list" ? "list" : "board";
 
   const filter: TasksFilter = {
     client: idOrNone(query.client),
@@ -76,23 +111,47 @@ export default function load(req: Request, res: Response): TasksData {
     assigneeUserId: (filter.assignee === "me" ? me : filter.assignee) || undefined,
   };
 
-  // "me" with nobody signed in names no one, so the board is empty.
+  // "me" with nobody signed in names no one, so the page has no tasks.
   const nobody = filter.assignee === "me" && me === null;
-  const open = nobody ? [] : listTasks({ ...narrowed, open: true });
-  const done = nobody ? [] : listRecentlyDone(narrowed, DONE_SHOWN);
-  const tasks = open.concat(done);
+  let page = 1;
+  let tasks: TaskWithTotals[] = [];
+  let total = 0;
+
+  if (view === "board" && !nobody) {
+    tasks = listBoardTasks(narrowed, DONE_SHOWN);
+    total = tasks.length;
+  }
+
+  if (view === "list" && !nobody) {
+    page = pageNumber(query.page);
+
+    let list = listTasksPage(narrowed, page, TASKS_PAGE_SIZE);
+
+    // A page past the last one, as an old link can ask for, shows the last.
+    if (list.rows.length === 0 && list.total > 0) {
+      page = lastPage(list.total, TASKS_PAGE_SIZE);
+      list = listTasksPage(narrowed, page, TASKS_PAGE_SIZE);
+    }
+
+    tasks = list.rows;
+    total = list.total;
+  }
 
   return {
     title: "Tasks",
     path: options.path,
     clientPath: options.clientPath,
     today: localDay(new Date()),
+    view,
     clients: context.clients,
     users: context.users,
-    projects: projectOptions(),
+    projects: listProjectOptions(),
     tasks: context.canBill ? tasks : tasks.map(taskWithoutMoney),
     filter,
     doneShown: DONE_SHOWN,
+    page,
+    pageSize: TASKS_PAGE_SIZE,
+    total,
     canManage: context.canManageTasks,
     currentUserId: me,
   };

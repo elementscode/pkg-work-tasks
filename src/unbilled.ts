@@ -1,4 +1,4 @@
-import { ValidationError, db, sql } from "@elements/app";
+import { Sql, ValidationError, db, sql } from "@elements/app";
 import { checkedDay, checkedId } from "./checks";
 import { entryCentsSql } from "./columns";
 import { authorize, canCreateInvoice, createInvoice } from "./configure";
@@ -42,8 +42,51 @@ export function unbilledByClient(): UnbilledClient[] {
 export function unbilledLines(clientId: string, throughOn?: string): UnbilledLine[] {
   const through = throughOn === undefined ? "9999-12-31" : checkedDay(throughOn, "The last day");
 
-  return db.query<UnbilledLine>`
+  const where = sql`
+    t.clientId = ${checkedId(clientId, "A client")}
+    and e.workedOn <= ${through}::date
+  `;
+
+  return db.query<ClientLine>(selectUnbilledLines(where)).all().map(lineOf);
+}
+
+/**
+ * Every client's unbilled lines, as unbilledLines gives them for one
+ * client, by the client's id. One query reads them all, so a page that
+ * shows every client runs no query for each client.
+ *
+ * @server
+ */
+export function unbilledLinesByClient(): Map<string, UnbilledLine[]> {
+  const byClient = new Map<string, UnbilledLine[]>();
+
+  for (const row of db.query<ClientLine>(selectUnbilledLines(sql`true`)).all()) {
+    const lines = byClient.get(row.clientId) ?? [];
+
+    lines.push(lineOf(row));
+    byClient.set(row.clientId, lines);
+  }
+
+  return byClient;
+}
+
+/* An unbilled line as the query reads it, with the client it is for. */
+interface ClientLine extends UnbilledLine {
+  clientId: string;
+}
+
+function lineOf(row: ClientLine): UnbilledLine {
+  const { clientId, ...line } = row;
+
+  return line;
+}
+
+/* The unbilled billable time that passes a where clause, as lines: one for
+   each task and rate, ordered by client, then project, then task. */
+function selectUnbilledLines(where: Sql): Sql {
+  return sql`
     select
+      t.clientId,
       t.id as taskId,
       t.title as taskTitle,
       t.projectId,
@@ -58,22 +101,23 @@ export function unbilledLines(clientId: string, throughOn?: string): UnbilledLin
     join workTasks.tasks t on t.id = e.taskId
     left join workTasks.projects p on p.id = t.projectId
     where
-      t.clientId = ${checkedId(clientId, "A client")}
-      and e.billable
+      e.billable
       and e.invoiceLineId is null
-      and e.workedOn <= ${through}::date
+      and ${where}
     group by
+      t.clientId,
       t.id,
       t.title,
       t.projectId,
       p.name,
       e.rateCents
     order by
+      t.clientId,
       lower(p.name) nulls last,
       lower(t.title),
       t.id,
       e.rateCents
-  `.all();
+  `;
 }
 
 /**

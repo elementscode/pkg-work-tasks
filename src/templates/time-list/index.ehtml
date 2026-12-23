@@ -11,7 +11,8 @@ function taskUrl(path: string, entry: TimeEntryRow): string {
  * A table of time entries: day, person, hours, note and whether each is
  * billed. showTask adds the task, with a link. canBill adds the rate and
  * the amount, which a load function gives only to a person with the Bill
- * action. empty is what the table says with no entries.
+ * action. A page puts it in a TableFrame, which draws the empty state and
+ * the pages.
  */
 <TimeList (
   entries: TimeEntryRow[],
@@ -21,11 +22,8 @@ function taskUrl(path: string, entry: TimeEntryRow): string {
   canBill: boolean = false,
   showTask: boolean = false,
   label: string = "Time",
-  empty: string = "No time logged yet.",
 )>
-  <p e:if={entries.length === 0} class="work-tasks-time-list-empty">{empty}</p>
-
-  <Table e:else label={label}>
+  <Table label={label}>
     <table>
       <thead>
         <tr>

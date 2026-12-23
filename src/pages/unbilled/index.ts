@@ -1,7 +1,7 @@
 import { Request, Response } from "@elements/app";
 import { authorize, canCreateInvoice, clientOptions, workTasksOptions } from "../../configure";
 import { ClientOption, UnbilledClient, UnbilledLine, WorkTasksAction, localDay } from "../../models";
-import { unbilledByClient, unbilledLines } from "../../unbilled";
+import { unbilledByClient, unbilledLinesByClient } from "../../unbilled";
 
 /** One client's unbilled time with the lines an invoice would have. */
 export interface UnbilledRow extends UnbilledClient {
@@ -40,11 +40,11 @@ export default function load(req: Request, res: Response): UnbilledData {
 
   const options = workTasksOptions();
 
-  const rows: UnbilledRow[] = [];
+  const lines = unbilledLinesByClient();
 
-  for (const client of unbilledByClient()) {
-    rows.push({ ...client, lines: unbilledLines(client.clientId) });
-  }
+  const rows = unbilledByClient().map((client): UnbilledRow => {
+    return { ...client, lines: lines.get(client.clientId) ?? [] };
+  });
 
   return {
     title: "Unbilled",
