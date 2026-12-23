@@ -214,10 +214,10 @@ function summary(data: TasksData): string {
               <TableCell wrap class="work-tasks-tasks-title">
                 <a class="link-action" href={`${data.path}/tasks/${task.id}`}>{task.title}</a>
               </TableCell>
-              <TableCell>
+              <TableCell wrap>
                 <a href={`${data.clientPath}/${task.clientId}`}>{clientName(data.clients, task.clientId)}</a>
               </TableCell>
-              <TableCell>
+              <TableCell wrap>
                 <a e:if={task.projectId !== null} href={`${data.path}/projects/${task.projectId}`}>
                   {task.projectName}
                 </a>
