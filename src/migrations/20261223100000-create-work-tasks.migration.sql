@@ -131,7 +131,9 @@ create table if not exists workTasks.tasks (
 
 create index if not exists tasksClientId on workTasks.tasks (clientId);
 
-create index if not exists tasksProjectId on workTasks.tasks (projectId);
+-- The columns of the tasksProject foreign key, in its order. The index also
+-- serves every query that reads the tasks of one project.
+create index if not exists tasksProjectIdClientId on workTasks.tasks (projectId, clientId);
 
 create index if not exists tasksAssigneeUserId on workTasks.tasks (assigneeUserId);
 
