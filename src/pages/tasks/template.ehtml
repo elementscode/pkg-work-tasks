@@ -23,6 +23,7 @@ import {
   taskStatusVariant,
   userName,
 } from "../../models";
+import { reloadWhenStale } from "../../browser";
 import { TaskBoard } from "../../templates/task-board";
 
 interface Choice {
@@ -71,6 +72,11 @@ export function tasksUrl(path: string, filter: TasksFilter, view: TasksView = "b
     page,
   );
 }
+
+/* The id of the filters, which the board or the list follows. A filter or a
+   page of the list is asked for with this id as the address's fragment, so
+   the browser keeps the filters and the tasks in view. */
+const LIST_ID = "work-tasks-list";
 
 const NO_FILTER: TasksFilter = { client: "", project: "", assignee: "" };
 
@@ -126,7 +132,7 @@ function summary(data: TasksData): string {
  * data is what the page's load function returns.
  */
 <Tasks (data: TasksData)>
-  <div class="work-tasks-tasks stack is-lg">
+  <div class="work-tasks-tasks stack is-lg" oninsert={() => reloadWhenStale()}>
     <PageHeader label="Work" title={data.title}>
       <Tabs value={data.view}>
         <TabsList label="View">
@@ -136,7 +142,12 @@ function summary(data: TasksData): string {
       </Tabs>
     </PageHeader>
 
-    <ToolbarForm action={`${data.path}/tasks`} label="Filter tasks" summary={summary(data)}>
+    <ToolbarForm
+      id={LIST_ID}
+      action={`${data.path}/tasks#${LIST_ID}`}
+      label="Filter tasks"
+      summary={summary(data)}
+    >
       <input e:if={data.view === "list"} type="hidden" name="view" value="list">
 
       <NativeSelect
@@ -166,7 +177,7 @@ function summary(data: TasksData): string {
       <ButtonLink
         slot="actions"
         variant="ghost"
-        href={tasksUrl(data.path, NO_FILTER, data.view)}
+        href={`${tasksUrl(data.path, NO_FILTER, data.view)}#${LIST_ID}`}
         disabled={!isFiltered(data.filter)}
       >
         Clear filters
@@ -193,7 +204,7 @@ function summary(data: TasksData): string {
       page={data.page}
       pageSize={data.pageSize}
       total={data.total}
-      href={(page: number) => tasksUrl(data.path, data.filter, "list", page)}
+      href={(page: number) => `${tasksUrl(data.path, data.filter, "list", page)}#${LIST_ID}`}
       filtered={isFiltered(data.filter)}
     >
       <Table label="Tasks">

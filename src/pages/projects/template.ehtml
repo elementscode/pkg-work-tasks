@@ -24,6 +24,7 @@ import {
   projectStatusName,
   projectStatusVariant,
 } from "../../models";
+import { markChanged, reloadWhenStale } from "../../browser";
 import { saveProject } from "../../projects";
 
 interface Choice {
@@ -68,6 +69,11 @@ export function projectsUrl(path: string, filter: ProjectsFilter, page: number =
 function submitFilters(event: Event): void {
   (event.target as HTMLSelectElement).form?.requestSubmit();
 }
+
+/* The id of the list with its filters. A filter or a page is asked for
+   with this id as the address's fragment, so the browser keeps the list in
+   view. */
+const LIST_ID = "work-tasks-projects-list";
 
 function isFiltered(filter: ProjectsFilter): boolean {
   return filter.client !== "" || filter.status !== "";
@@ -141,6 +147,7 @@ function onAdd(data: ProjectsData, form: ProjectForm): void {
     form.name = "";
     form.budget = "";
     form.rate = "";
+    markChanged();
   } catch (err) {
     form.error = (err as Error).message;
   }
@@ -165,7 +172,7 @@ function onAdd(data: ProjectsData, form: ProjectForm): void {
     saving: false,
   },
 )>
-  <div class="work-tasks-projects stack is-lg">
+  <div class="work-tasks-projects stack is-lg" oninsert={() => reloadWhenStale()}>
     <PageHeader label="Work" title={data.title} />
 
     <Card e:if={data.canManage}>
@@ -173,7 +180,7 @@ function onAdd(data: ProjectsData, form: ProjectForm): void {
         <form onsubmit={() => onAdd(data, form)}>
           <FormSection title="Add a project">
             <FormRow>
-              <Field label="Client" reserveError={false}>
+              <Field label="Client">
                 <NativeSelect
                   name="clientId"
                   value={form.clientId}
@@ -184,17 +191,17 @@ function onAdd(data: ProjectsData, form: ProjectForm): void {
                 />
               </Field>
 
-              <Field label="Name" reserveError={false}>
+              <Field label="Name">
                 <Input name="name" value={form.name} placeholder="Website rebuild" required />
               </Field>
             </FormRow>
 
             <FormRow e:if={data.canBill}>
-              <Field label="Budget" reserveError={false}>
+              <Field label="Budget">
                 <Input name="budget" value={form.budget} placeholder="60000" inputmode="decimal" />
               </Field>
 
-              <Field label="Hourly rate" reserveError={false}>
+              <Field label="Hourly rate">
                 <Input name="rate" value={form.rate} placeholder="Client's rate" inputmode="decimal" />
               </Field>
             </FormRow>
@@ -208,17 +215,18 @@ function onAdd(data: ProjectsData, form: ProjectForm): void {
     </Card>
 
     <TableFrame
+      id={LIST_ID}
       page={data.page}
       pageSize={data.pageSize}
       total={data.total}
-      href={(page: number) => projectsUrl(data.path, data.filter, page)}
+      href={(page: number) => `${projectsUrl(data.path, data.filter, page)}#${LIST_ID}`}
       filtered={isFiltered(data.filter)}
       emptyTitle="No projects here yet"
       emptyDescription="A project groups a client's tasks and can carry a budget."
     >
       <ToolbarForm
         slot="toolbar"
-        action={`${data.path}/projects`}
+        action={`${data.path}/projects#${LIST_ID}`}
         label="Filter projects"
         summary={projectCount(data.total)}
       >
@@ -241,7 +249,7 @@ function onAdd(data: ProjectsData, form: ProjectForm): void {
         <ButtonLink
           slot="actions"
           variant="ghost"
-          href={`${data.path}/projects`}
+          href={`${data.path}/projects#${LIST_ID}`}
           disabled={!isFiltered(data.filter)}
         >
           Clear filters

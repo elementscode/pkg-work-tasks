@@ -17,6 +17,7 @@ import {
   projectStatusName,
   projectStatusVariant,
 } from "../../models";
+import { markChanged } from "../../browser";
 import { saveProject } from "../../projects";
 import { TaskBoard } from "../../templates/task-board";
 import { TimeList } from "../../templates/time-list";
@@ -53,6 +54,7 @@ function onStatusChange(event: Event, project: ProjectWithTotals, state: StatusS
 
     project.status = saved.status;
     state.error = "";
+    markChanged();
   } catch (err) {
     select.value = project.status;
     state.error = (err as Error).message;
