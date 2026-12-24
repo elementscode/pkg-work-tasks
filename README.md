@@ -6,6 +6,7 @@ has billed is called unbilled, and the package gives it to the app as invoice
 lines. Money is an integer number of cents, and a rate is cents per hour.
 
 A client is a row of another package: this package stores the client's id.
+A task can also name a record of the app that it is about, such as a deal.
 The package makes no invoice: the app's `createInvoice` hook does.
 
 ## Integration
@@ -146,8 +147,9 @@ as `"2026-12-21"`, and an id is a UUID. A function marked `@rpc` calls
 | `findProject(id): ProjectWithTotals`, `findTask(id): TaskWithTotals` | One project or task, or a `NotFoundError`. |
 | `saveProject(input: NewProject): Project` | `@rpc`. Adds a project, or with an `id` changes it. A `NewProject` is `{ clientId, name: "Website" }` with the optional `id`, `status`, `budgetCents`, `rateCents`, `startsOn` and `endsOn`. |
 | `recordProject(input)`, `recordTask(input)`, `recordTime(input: NewTimeEntry & { userId: string })` | The same writes as `saveProject`, `saveTask` and `logTime` with no access check. |
-| `listTasks(filter?: { clientId?, projectId?, assigneeUserId?, status?, dueBy?, open? }): TaskWithTotals[]` | Tasks, each with its `minutes` and `projectName`, open tasks first. |
-| `saveTask(input: NewTask): Task` | `@rpc`. Adds a task, or with an `id` changes it. A `NewTask` is `{ clientId, title: "Draft the home page" }` with the optional `id`, `projectId`, `notes`, `status`, `assigneeUserId`, `dueOn`, `billable` and `rateCents`. |
+| `listTasks(filter?: { clientId?, projectId?, subject?, assigneeUserId?, status?, dueBy?, open? }): TaskWithTotals[]` | Tasks, each with its `minutes` and `projectName`, open tasks first. `subject` keeps the tasks about one record. |
+| `saveTask(input: NewTask): Task` | `@rpc`. Adds a task, or with an `id` changes it. A `NewTask` is `{ clientId, title: "Draft the home page" }` with the optional `id`, `projectId`, `subject`, `notes`, `status`, `assigneeUserId`, `dueOn`, `billable` and `rateCents`. A `subject` is `{ kind: "deal", id }`: the app chooses the word, and the id is the record's. |
+| `loadTaskList(subject, clientId, options?): TaskListData` | What `<TaskList>` draws: a live view of the open tasks about the record and the tasks finished in the last 30 days. A task added through the list is filed under `clientId`. It calls `authorize` with `Read`. |
 | `setTaskStatus(id, status: TaskStatus): Task` | `@rpc`. Sets a task's status. |
 | `resolveRateCents(taskId): number` | The hourly rate of time logged on the task now: the task's `rateCents`, else the project's, else the client's `defaultRateCents`, else 0. |
 | `logTime(input: NewTimeEntry): TimeEntry` | `@rpc`. Logs time, for the current user when `userId` is left out. A `NewTimeEntry` is `{ taskId, workedOn: "2026-12-21", minutes: 90 }` with the optional `userId`, `note`, `billable` and `rateCents`. The package has no timer. |
@@ -170,9 +172,11 @@ that also run in the browser: `entryCents`, `formatHours`, `formatCents`,
 `addDays`, `daysBetween`, `localDay`, `isPastDue`, `taskStatusName` and
 `projectStatusName` among them.
 
-`@elements/work-tasks/templates/task-board` exports `<TaskBoard>`, with a
-required `taskHref: (id: string) => string`, and `templates/time-list`
-exports `<TimeList>`, with an optional `taskHref`.
+| Template | Attributes | What it draws |
+|---|---|---|
+| `templates/task-board`, `<TaskBoard>` | `taskHref: (id: string) => string`, required | The board of the tasks page. |
+| `templates/time-list`, `<TimeList>` | `taskHref`, optional | A table of time entries. |
+| `templates/task-list`, `<TaskList>` | `data` from `loadTaskList`, `links={{ task: (id) => string }}` | The tasks about one record, for a card of the record's page: a box that completes each task, its due day, and a line that adds a task with a due day. A task that anyone adds, completes or changes appears in every open list with no reload, also when a hook of another package wrote it with `recordTask`. |
 
 ## Hooks
 
@@ -244,6 +248,15 @@ app calls `releaseBilled` from the invoices package's hooks:
 and `view=list` for the table of every task. `time` reads `week`, any day
 of the week to show. `task` and `project` throw `NotFoundError` for an unknown `req.params.id`.
 
+The `load` of `tasks` and of `task` takes a third argument,
+`{ words?, billing? }`, as does `loadTaskList`. `words` is
+`{ area, client, clients }` in lower case, such as
+`{ area: "Work", client: "company", clients: "companies" }`, and the pages
+then say "Company" where they say "Client". `billing: false` is for an app
+that bills no time: the two pages show no hours, no Billable, no hourly rate
+and no logged time, and a task added through `<TaskList>` is not billable.
+The Project filter, column and field show only when a project exists.
+
 ## Configuration
 
 `configure(opts?: WorkTasksOptions, hooks?: WorkTasksHooks): void`. The
@@ -259,8 +272,8 @@ passed as `config.workTasks`.
 
 | `WorkTasksAction` | Functions it guards |
 |---|---|
-| `Read` | The `load` of the tasks, task, projects, project and time pages. |
-| `ManageTasks` | `saveTask`, `setTaskStatus`. |
+| `Read` | The `load` of the tasks, task, projects, project and time pages, and `loadTaskList`. |
+| `ManageTasks` | `saveTask`, `setTaskStatus`, and adding or completing a task in `<TaskList>`. |
 | `ManageProjects` | `saveProject`. |
 | `LogTime` | `logTime`, `updateTimeEntry` and `deleteTimeEntry` for the current user's own entry. |
 | `ManageTime` | `logTime`, `updateTimeEntry` and `deleteTimeEntry` for another person's entry. |
@@ -278,7 +291,7 @@ id of a client, a user or an invoice line has no foreign key.
 | Table | Columns |
 |---|---|
 | `projects` | `clientId`, `name` (unique per client without regard to case), `status` (default `active`), `budgetCents`, `rateCents`, `startsOn`, `endsOn`. A project with tasks cannot be deleted. |
-| `tasks` | `clientId`, `projectId` (null, or a project of the same client), `title`, `notes`, `status` (default `todo`), `assigneeUserId`, `dueOn`, `billable` (default true), `rateCents`, `completedAt` (set while `status` is `done`). A task with time cannot be deleted, and the `clientId` of a task with a billed time entry cannot change. |
+| `tasks` | `clientId`, `projectId` (null, or a project of the same client), `subjectKind` and `subjectId` (the record the task is about, both null or both set), `title`, `notes`, `status` (default `todo`), `assigneeUserId`, `dueOn`, `billable` (default true), `rateCents`, `completedAt` (set while `status` is `done`). A task with time cannot be deleted, and the `clientId` of a task with a billed time entry cannot change. |
 | `timeEntries` | `taskId`, `userId`, `workedOn`, `minutes` (1 to 1440), `note`, `billable`, `rateCents` (the rate on the day the entry was written), `invoiceLineId` (null until billed). An entry with an `invoiceLineId` cannot be deleted or changed, except to set `invoiceLineId` to null. |
 
 Each function checks these rules first and throws a `ValidationError`. No
