@@ -167,34 +167,33 @@ Hooks has that hook.
 ## Exports
 
 Each function is exported from `@elements/work-tasks`. A day is a string such
-as `"2026-12-21"`, and an id is a UUID. A function marked `@rpc` calls
-`authorize`. The others call no hook.
+as `"2026-12-21"`, and an id is a UUID.
 
-| Function | What it does |
-|---|---|
-| `listProjects(filter?: { clientId?, status? }): ProjectWithTotals[]` | Projects by name, each with `taskCount`, `openTaskCount`, `minutes`, `billableMinutes` and `amountCents`. |
-| `listProjectsPage`, `listTasksPage`, `listTimeEntriesPage(filter, page, pageSize)` | `{ rows, total }`: one page of the list of the function without `Page`, counted from page 1. |
-| `findProject(id): ProjectWithTotals`, `findTask(id): TaskWithTotals` | One project or task, or a `NotFoundError`. |
-| `saveProject(input: NewProject): Project` | `@rpc`. Adds a project, or with an `id` changes it. A `NewProject` is `{ clientId, name: "Website" }` with the optional `id`, `status`, `budgetCents`, `rateCents`, `startsOn` and `endsOn`. |
-| `recordProject(input)`, `recordTask(input)`, `recordTime(input: NewTimeEntry & { userId: string })` | The same writes as `saveProject`, `saveTask` and `logTime` with no access check. |
-| `listTasks(filter?: { clientId?, projectId?, subject?, assigneeUserId?, status?, dueBy?, open? }): TaskWithTotals[]` | Tasks, each with its `minutes` and `projectName`, open tasks first. `subject` keeps the tasks about one record. |
-| `saveTask(input: NewTask): Task` | `@rpc`. Adds a task, or with an `id` changes it. A `NewTask` is `{ clientId, title: "Draft the home page" }` with the optional `id`, `projectId`, `subject`, `notes`, `status`, `assigneeUserId`, `dueOn`, `billable` and `rateCents`. A `subject` is `{ kind: "deal", id }`: the app chooses the word, and the id is the record's. |
-| `loadTaskList(subject, clientId, options?): TaskListData` | What `<TaskList>` draws: a live view of the open tasks about the record that are filed under `clientId`, and the ones finished in the last 30 days. A task added through the list is filed under `clientId`. It calls `authorize` with `Read`. |
-| `setTaskStatus(id, status: TaskStatus): Task` | `@rpc`. Sets a task's status. |
-| `resolveRateCents(taskId): number` | The hourly rate of time logged on the task now: the task's `rateCents`, else the project's, else the client's `defaultRateCents`, else 0. |
-| `logTime(input: NewTimeEntry): TimeEntry` | `@rpc`. Logs time, for the current user when `userId` is left out. A `NewTimeEntry` is `{ taskId, workedOn: "2026-12-21", minutes: 90 }` with the optional `userId`, `note`, `billable` and `rateCents`. The package has no timer. |
-| `updateTimeEntry(id, changes: TimeEntryChanges): TimeEntry` | `@rpc`. Changes an unbilled entry. `TimeEntryChanges` is any of `{ taskId, workedOn, minutes, note, billable, rateCents }`. |
-| `deleteTimeEntry(id): void` | `@rpc`. Deletes an unbilled entry. |
-| `listTimeEntries(filter?: { userId?, clientId?, projectId?, taskId?, fromOn?, toOn?, unbilled? }): TimeEntryRow[]` | Entries, the latest day first, each with `taskTitle`, `projectId`, `projectName`, `clientId` and `amountCents`. |
-| `unbilledByClient(): UnbilledClient[]` | `{ clientId, minutes, amountCents, entries, oldestOn }` for each client with unbilled time, the oldest first. |
-| `unbilledLines(clientId, throughOn?): UnbilledLine[]` | The client's unbilled time as one line per task and rate. |
-| `unbilledLinesByClient(): Map<string, UnbilledLine[]>` | Every client's lines by the client's id. |
-| `markBilled(entryIds: string[], invoiceLineId): number` | Sets the invoice line on the entries and returns how many. It throws and writes nothing when an entry is missing, not billable or billed already. |
-| `releaseBilled(invoiceLineIds: string[]): number` | Sets the entries of the invoice lines back to unbilled, for a voided invoice or a removed line. |
-| `createInvoiceFor(clientId): string` | `@rpc`. Calls the `createInvoice` hook with `unbilledLines(clientId)` inside a `db.tx()` and returns the invoice id. It throws when the hook returns with an entry of its lines still unbilled. |
-| `hoursByWeek(fromOn, toOn): WeekHours[]` | `{ weekStartsOn, billableMinutes, nonBillableMinutes }` for every week of the range. A week starts on Monday. |
-| `minutesBetween(fromOn, toOn, userId?): MinutesSplit` | The billable and other minutes of a period, for everybody or one person. |
-| `unbilledTotals(olderThanOn?): UnbilledTotals` | `{ amountCents, minutes, clients }` over every client's unbilled time. |
+| Function | What it does | Access |
+|---|---|---|
+| `listProjects(filter?: { clientId?, status? }): ProjectWithTotals[]` | Projects by name, each with `taskCount`, `openTaskCount`, `minutes`, `billableMinutes` and `amountCents`. | the caller authorizes |
+| `listProjectsPage`, `listTasksPage`, `listTimeEntriesPage(filter, page, pageSize)` | `{ rows, total }`: one page of the list of the function without `Page`, counted from page 1. | the caller authorizes |
+| `findProject(id): ProjectWithTotals`, `findTask(id): TaskWithTotals` | One project or task, or a `NotFoundError`. | the caller authorizes |
+| `saveProject(input: NewProject): Project` | `@rpc`. Adds a project, or with an `id` changes it. A `NewProject` is `{ clientId, name: "Website" }` with the optional `id`, `status`, `budgetCents`, `rateCents`, `startsOn` and `endsOn`. | checks access itself |
+| `recordProject(input)`, `recordTask(input)`, `recordTime(input: NewTimeEntry & { userId: string })` | The same writes as `saveProject`, `saveTask` and `logTime`. | the caller authorizes |
+| `listTasks(filter?: { clientId?, projectId?, subject?, assigneeUserId?, status?, dueBy?, open? }): TaskWithTotals[]` | Tasks, each with its `minutes` and `projectName`, open tasks first. `subject` keeps the tasks about one record. | the caller authorizes |
+| `saveTask(input: NewTask): Task` | `@rpc`. Adds a task, or with an `id` changes it. A `NewTask` is `{ clientId, title: "Draft the home page" }` with the optional `id`, `projectId`, `subject`, `notes`, `status`, `assigneeUserId`, `dueOn`, `billable` and `rateCents`. A `subject` is `{ kind: "deal", id }`: the app chooses the word, and the id is the record's. | checks access itself |
+| `loadTaskList(subject, clientId, options?): TaskListData` | What `<TaskList>` draws: a live view of the open tasks about the record that are filed under `clientId`, and the ones finished in the last 30 days. A task added through the list is filed under `clientId`. It calls `authorize` with `Read`. | checks access itself |
+| `setTaskStatus(id, status: TaskStatus): Task` | `@rpc`. Sets a task's status. | checks access itself |
+| `resolveRateCents(taskId): number` | The hourly rate of time logged on the task now: the task's `rateCents`, else the project's, else the client's `defaultRateCents`, else 0. | the caller authorizes |
+| `logTime(input: NewTimeEntry): TimeEntry` | `@rpc`. Logs time, for the current user when `userId` is left out. A `NewTimeEntry` is `{ taskId, workedOn: "2026-12-21", minutes: 90 }` with the optional `userId`, `note`, `billable` and `rateCents`. The package has no timer. | checks access itself |
+| `updateTimeEntry(id, changes: TimeEntryChanges): TimeEntry` | `@rpc`. Changes an unbilled entry. `TimeEntryChanges` is any of `{ taskId, workedOn, minutes, note, billable, rateCents }`. | checks access itself |
+| `deleteTimeEntry(id): void` | `@rpc`. Deletes an unbilled entry. | checks access itself |
+| `listTimeEntries(filter?: { userId?, clientId?, projectId?, taskId?, fromOn?, toOn?, unbilled? }): TimeEntryRow[]` | Entries, the latest day first, each with `taskTitle`, `projectId`, `projectName`, `clientId` and `amountCents`. | the caller authorizes |
+| `unbilledByClient(): UnbilledClient[]` | `{ clientId, minutes, amountCents, entries, oldestOn }` for each client with unbilled time, the oldest first. | the caller authorizes |
+| `unbilledLines(clientId, throughOn?): UnbilledLine[]` | The client's unbilled time as one line per task and rate. | the caller authorizes |
+| `unbilledLinesByClient(): Map<string, UnbilledLine[]>` | Every client's lines by the client's id. | the caller authorizes |
+| `markBilled(entryIds: string[], invoiceLineId): number` | Sets the invoice line on the entries and returns how many. It throws and writes nothing when an entry is missing, not billable or billed already. | the caller authorizes |
+| `releaseBilled(invoiceLineIds: string[]): number` | Sets the entries of the invoice lines back to unbilled, for a voided invoice or a removed line. | the caller authorizes |
+| `createInvoiceFor(clientId): string` | `@rpc`. Calls the `createInvoice` hook with `unbilledLines(clientId)` inside a `db.tx()` and returns the invoice id. It throws when the hook returns with an entry of its lines still unbilled. | checks access itself |
+| `hoursByWeek(fromOn, toOn): WeekHours[]` | `{ weekStartsOn, billableMinutes, nonBillableMinutes }` for every week of the range. A week starts on Monday. | the caller authorizes |
+| `minutesBetween(fromOn, toOn, userId?): MinutesSplit` | The billable and other minutes of a period, for everybody or one person. | the caller authorizes |
+| `unbilledTotals(olderThanOn?): UnbilledTotals` | `{ amountCents, minutes, clients }` over every client's unbilled time. | the caller authorizes |
 
 `@elements/work-tasks/models` exports the types, the enums and functions
 that also run in the browser: `entryCents`, `formatHours`, `formatCents`,
