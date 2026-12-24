@@ -1,13 +1,15 @@
 # @elements/work-tasks
 
 The work of a service business: tasks for a client, projects that group a
-client's tasks, and the time logged on tasks. Billable time that no invoice
-has billed is called unbilled, and the package gives it to the app as invoice
+client's tasks, and the time logged on tasks. Billable time that waits for
+an invoice is called unbilled, and the package gives it to the app as invoice
 lines. Money is an integer number of cents, and a rate is cents per hour.
+
+Its page: https://elements.dev/packages/@elements/work-tasks
 
 A client is a row of another package: this package stores the client's id.
 A task can also name a record of the app that it is about, such as a deal.
-The package makes no invoice: the app's `createInvoice` hook does.
+The app's `createInvoice` hook makes the invoice from the unbilled lines.
 
 ## Integration
 
