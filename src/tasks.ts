@@ -8,6 +8,7 @@ import {
   Subject,
   TASK_STATUSES,
   Task,
+  TaskChange,
   TaskFilter,
   TaskStatus,
   TaskWithTotals,
@@ -366,7 +367,9 @@ export function addTask(input: NewTask, id: string | null): Task {
  * Adds a task, or with an id changes it. A status of done sets completedAt.
  * The authorize hook is given the stored task's record, client and
  * assignee for a change, and the new ones for a new task or a task the
- * change moves to another record or client.
+ * change moves to another record or client. Its `about.change` is
+ * TaskChange.Add for a new task, TaskChange.Status for an input that
+ * changes the status and no other field, and TaskChange.Edit otherwise.
  * Setting or changing a task's rate also needs the Bill action, and a
  * caller without it gets the task back with a null rateCents.
  *
@@ -375,19 +378,21 @@ export function addTask(input: NewTask, id: string | null): Task {
 export function saveTask(input: NewTask): Task {
   requireUser();
 
-  const stored = input.id === undefined ? null : taskNamed(input.id, WorkTasksAction.ManageTasks);
+  const edit = { change: TaskChange.Edit };
+  const stored = input.id === undefined ? null : taskNamed(input.id, WorkTasksAction.ManageTasks, edit);
   const before = stored === null ? null : aboutTask(stored);
   const after = aboutSaved(input, stored);
+  const change = stored === null ? TaskChange.Add : changeOf(input, stored);
 
   // A change is asked about the stored task. A new task, and a change that
   // moves a task to another record or another client, is asked about the
   // record and the client the task is written under.
   if (before !== null) {
-    authorize(WorkTasksAction.ManageTasks, before);
+    authorize(WorkTasksAction.ManageTasks, { ...before, change });
   }
 
   if (before === null || !sameRecord(before, after)) {
-    authorize(WorkTasksAction.ManageTasks, after);
+    authorize(WorkTasksAction.ManageTasks, { ...after, change });
   }
 
   if (input.rateCents !== undefined && input.rateCents !== (stored?.rateCents ?? null)) {
@@ -428,6 +433,37 @@ function aboutSaved(input: NewTask, stored: Task | null): About {
   };
 }
 
+/* What an input does to the stored task it names: Status when it changes
+   the status and every other field it gives is the stored one, and Edit
+   otherwise. It is worked out here from the stored row, and nothing a
+   browser sends says which it is. */
+function changeOf(input: NewTask, stored: Task): TaskChange {
+  const kept = (given: unknown, held: unknown): boolean => {
+    return given === undefined || given === held || (given === "" && held === null);
+  };
+
+  const sameSubject = input.subject === undefined || (
+    input.subject === null
+      ? stored.subjectKind === null && stored.subjectId === null
+      : input.subject.kind === stored.subjectKind && input.subject.id === stored.subjectId
+  );
+
+  const same = input.clientId === stored.clientId
+    && typeof input.title === "string"
+    && input.title.trim() === stored.title
+    && kept(input.projectId, stored.projectId)
+    && sameSubject
+    && (input.notes === undefined || typed(input.notes) === stored.notes)
+    && kept(input.assigneeUserId, stored.assigneeUserId)
+    && kept(input.dueOn, stored.dueOn)
+    && kept(input.billable, stored.billable)
+    && kept(input.rateCents, stored.rateCents);
+
+  return same && input.status !== undefined && input.status !== stored.status
+    ? TaskChange.Status
+    : TaskChange.Edit;
+}
+
 /* Whether two requests name the same record and the same client. */
 function sameRecord(a: About, b: About): boolean {
   return a.clientId === b.clientId
@@ -445,9 +481,10 @@ function sameRecord(a: About, b: About): boolean {
 export function setTaskStatus(id: string, status: TaskStatus): Task {
   requireUser();
 
-  const stored = taskNamed(id, WorkTasksAction.ManageTasks);
+  const change = TaskChange.Status;
+  const stored = taskNamed(id, WorkTasksAction.ManageTasks, { change });
 
-  authorize(WorkTasksAction.ManageTasks, aboutTask(stored));
+  authorize(WorkTasksAction.ManageTasks, { ...aboutTask(stored), change });
 
   const saved = recordTask({ id: stored.id, clientId: stored.clientId, title: stored.title, status });
 

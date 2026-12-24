@@ -37,6 +37,9 @@ export interface WorkTasksHooks {
    * change, a status change or a delete they are the stored task's, read
    * by its id. For a project `about.clientId` is its client. On a page of
    * many tasks they are what the app's page limited the page to, or null.
+   * `about.change` is what a ManageTasks request does to the task:
+   * `TaskChange.Add`, `TaskChange.Status` for a change of its status and
+   * nothing else, or `TaskChange.Edit`. It is null for every other request.
    */
   authorize?: (action: WorkTasksAction, about: WorkTasksRequest) => boolean | Promise<boolean>;
 
@@ -125,6 +128,7 @@ export async function authorizeAsync(action: WorkTasksAction, about: About = {})
     subject: about.subject ?? null,
     clientId: about.clientId ?? null,
     assigneeUserId: about.assigneeUserId ?? null,
+    change: about.change ?? null,
   };
 
   if ((await hooks.authorize(action, request)) !== true) {

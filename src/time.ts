@@ -5,6 +5,7 @@ import { About, aboutTask, allowed, authorize, currentUser, requireUser } from "
 import {
   NewTimeEntry,
   Paged,
+  TaskChange,
   TimeEntry,
   TimeEntryChanges,
   TimeEntryFilter,
@@ -173,7 +174,7 @@ function billableGiven(billable: boolean | undefined, about: About): boolean | u
     return undefined;
   }
 
-  return allowed(WorkTasksAction.ManageTasks, about) ? billable === true : undefined;
+  return allowed(WorkTasksAction.ManageTasks, { ...about, change: TaskChange.Edit }) ? billable === true : undefined;
 }
 
 /* The action a person needs for an entry: LogTime for the current user's

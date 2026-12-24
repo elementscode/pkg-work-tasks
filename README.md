@@ -158,6 +158,7 @@ workTasks.configure({}, {
 
       case WorkTasksAction.ManageTasks:
       case WorkTasksAction.LogTime:
+        // about.change says what a ManageTasks request does: TaskChange.Add, Status or Edit.
         return manager || about.assigneeUserId === user.id;
 
       case WorkTasksAction.ManageProjects:
@@ -175,7 +176,7 @@ workTasks.configure({}, {
 });
 ```
 
-`about` is `{ userId, subject, clientId, assigneeUserId }`. `about.userId` is
+`about` is `{ userId, subject, clientId, assigneeUserId, change }`. `about.userId` is
 the signed-in user, always an id. For a task, and for time logged on a task, `about.subject`
 is the record the task is about (`{ kind, id }`, or `null`), `about.clientId`
 its client and `about.assigneeUserId` its assignee, or `null`. For a change, a
@@ -249,7 +250,7 @@ The package awaits each hook.
 
 | Hook | Type | What the app supplies |
 |---|---|---|
-| `authorize` | `(action: WorkTasksAction, about: WorkTasksRequest) => boolean \| Promise<boolean>` | `true` to allow the action. Any other answer, and no hook, is a `ForbiddenError`. An error the hook throws is thrown on unchanged. It is asked only about a signed-in user. `about` is `{ userId, subject, clientId, assigneeUserId }`. |
+| `authorize` | `(action: WorkTasksAction, about: WorkTasksRequest) => boolean \| Promise<boolean>` | `true` to allow the action. Any other answer, and no hook, is a `ForbiddenError`. An error the hook throws is thrown on unchanged. It is asked only about a signed-in user. `about` is `{ userId, subject, clientId, assigneeUserId, change }`. `change` is what a `ManageTasks` request does to the task: `TaskChange.Add`, `TaskChange.Status` for a change of its status and nothing else, or `TaskChange.Edit`. It is `null` for every other request. |
 | `currentUserId` | `() => string \| null \| Promise<string \| null>` | The signed-in person's id, for `logTime` and the week of the time page. `null` is nobody, and every page and function then throws an `AuthError`. |
 | `clients` | `() => ClientOption[] \| Promise<ClientOption[]>` | Every client that can be given work: `{ id, name, defaultRateCents }`. |
 | `users` | `() => UserOption[] \| Promise<UserOption[]>` | The people a task can be assigned to: `{ id, name }`. |

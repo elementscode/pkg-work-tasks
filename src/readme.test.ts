@@ -70,6 +70,7 @@ const BY_ASSIGNEE: WorkTasksHooks = {
 
       case WorkTasksAction.ManageTasks:
       case WorkTasksAction.LogTime:
+        // about.change says what a ManageTasks request does: TaskChange.Add, Status or Edit.
         return manager || about.assigneeUserId === user.id;
 
       case WorkTasksAction.ManageProjects:

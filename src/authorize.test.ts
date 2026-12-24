@@ -1,7 +1,7 @@
 import { AuthError, ForbiddenError, NotFoundError, ValidationError, test, assert, equal, throws, db, uuidv7 } from "@elements/app";
 import { readFileSync, readdirSync } from "#fs";
 import { allowed, configure } from "./configure";
-import { ListedTask, TaskStatus, UnbilledLine, WorkTasksAction, WorkTasksRequest } from "./models";
+import { ListedTask, TaskChange, TaskStatus, UnbilledLine, WorkTasksAction, WorkTasksRequest } from "./models";
 import { loadTaskList } from "./task-list";
 import projectLoad from "./pages/project";
 import projectsLoad from "./pages/projects";
@@ -450,7 +450,7 @@ test("authorize", () => {
     const website = recordProject({ clientId: NORTHWIND.id, name: "Catalog site" });
     const task = recordTask({ clientId: HARBOR.id, title: "Call back", subject: DEAL_A, assigneeUserId: BEN.id });
     const entry = recordTime({ taskId: task.id, userId: ADA.id, workedOn: "2026-12-21", minutes: 60 });
-    const stored = { userId: ADA.id, subject: DEAL_A, clientId: HARBOR.id, assigneeUserId: BEN.id };
+    const stored = { userId: ADA.id, subject: DEAL_A, clientId: HARBOR.id, assigneeUserId: BEN.id, change: null };
 
     // What the hook was given the first time it was asked for an action,
     // since the last time this was read.
@@ -466,12 +466,12 @@ test("authorize", () => {
 
     // What the browser sends names another assignee. The hook is told the stored one.
     saveTask({ id: task.id, clientId: HARBOR.id, title: "Call back", assigneeUserId: ADA.id });
-    equal(given(WorkTasksAction.ManageTasks), stored);
+    equal(given(WorkTasksAction.ManageTasks), { ...stored, change: TaskChange.Edit });
 
     const now = { ...stored, assigneeUserId: ADA.id };
 
     setTaskStatus(task.id, TaskStatus.Doing);
-    equal(given(WorkTasksAction.ManageTasks), now);
+    equal(given(WorkTasksAction.ManageTasks), { ...now, change: TaskChange.Status });
 
     taskLoad(request({ id: task.id }), RESPONSE);
     equal(given(WorkTasksAction.Read), now);
@@ -483,9 +483,15 @@ test("authorize", () => {
     equal(given(WorkTasksAction.Read), { ...stored, assigneeUserId: null });
 
     saveTask({ clientId: NORTHWIND.id, title: "New", subject: DEAL_B });
-    equal(given(WorkTasksAction.ManageTasks), { userId: ADA.id, subject: DEAL_B, clientId: NORTHWIND.id, assigneeUserId: null });
+    equal(given(WorkTasksAction.ManageTasks), {
+      userId: ADA.id,
+      subject: DEAL_B,
+      clientId: NORTHWIND.id,
+      assigneeUserId: null,
+      change: TaskChange.Add,
+    });
 
-    const none = { userId: ADA.id, subject: null, clientId: null, assigneeUserId: null };
+    const none = { userId: ADA.id, subject: null, clientId: null, assigneeUserId: null, change: null };
 
     tasksLoad(request(), RESPONSE);
     equal(given(WorkTasksAction.Read), none);
@@ -830,6 +836,90 @@ test("authorize", () => {
     // Outside what a page or a list is limited to is the answer of no row.
     assert(throws(() => projectLoad(request({ id: made.website.id }), RESPONSE, onlyNorthwind)) instanceof NotFoundError);
     assert(throws(() => list.update({ ...row, id: elsewhere.id })) instanceof NotFoundError);
+  });
+
+  test("a hook that allows an assignee only a change of status refuses their rename, reassignment, move and delete", () => {
+    setUp();
+
+    const mine = recordTask({ clientId: HARBOR.id, title: "Call back", subject: DEAL_A, assigneeUserId: ADA.id });
+    const list = loadTaskList(DEAL_A, HARBOR.id).tasks;
+    const row = list.get(mine.id) as ListedTask;
+    const told: (TaskChange | null)[] = [];
+
+    setUp({
+      authorize: (action, about) => {
+        if (action !== WorkTasksAction.ManageTasks) {
+          return true;
+        }
+
+        told.push(about.change);
+
+        return about.change === TaskChange.Status && about.assigneeUserId === about.userId;
+      },
+    });
+
+    const kept = { id: mine.id, clientId: HARBOR.id, title: "Call back" };
+    const stored = () => db.query`
+      select
+        t.clientId,
+        t.subjectKind,
+        t.subjectId,
+        t.title,
+        t.notes,
+        t.status,
+        t.assigneeUserId,
+        t.dueOn::text as dueOn,
+        t.billable,
+        t.updatedAt
+      from workTasks.tasks t
+      where t.id = ${mine.id}
+    `.firstOrThrow();
+
+    const count = () => db.query`select 1 from workTasks.tasks`.length;
+
+    // A change of status and nothing else, through each way in.
+    equal(setTaskStatus(mine.id, TaskStatus.Doing).status, TaskStatus.Doing);
+    equal(saveTask({ ...kept, status: TaskStatus.Done }).status, TaskStatus.Done);
+    list.update({ ...row, status: TaskStatus.Todo });
+    equal((stored() as { status: string }).status, TaskStatus.Todo);
+    equal(told, [TaskChange.Status, TaskChange.Status, TaskChange.Status]);
+
+    const before = stored();
+    const tasks = count();
+
+    const refused: Record<string, () => unknown> = {
+      "saveTask renames": () => saveTask({ ...kept, title: "Renamed" }),
+      "saveTask renames and completes": () => saveTask({ ...kept, title: "Renamed", status: TaskStatus.Done }),
+      "saveTask reassigns": () => saveTask({ ...kept, assigneeUserId: BEN.id }),
+      "saveTask takes the assignee off": () => saveTask({ ...kept, assigneeUserId: null }),
+      "saveTask moves to another record": () => saveTask({ ...kept, subject: DEAL_B, status: TaskStatus.Done }),
+      "saveTask moves to another client": () => saveTask({ ...kept, clientId: NORTHWIND.id }),
+      "saveTask sets a due day": () => saveTask({ ...kept, dueOn: "2026-12-31" }),
+      "saveTask writes notes": () => saveTask({ ...kept, notes: "x" }),
+      "saveTask sets billable": () => saveTask({ ...kept, billable: false }),
+      "saveTask changes nothing": () => saveTask(kept),
+      "saveTask adds": () => saveTask({ clientId: HARBOR.id, title: "New", assigneeUserId: ADA.id }),
+      "the list renames": () => list.update({ ...row, title: "Renamed" }),
+      "the list renames and completes": () => list.update({ ...row, title: "Renamed", status: TaskStatus.Done }),
+      "the list reassigns": () => list.update({ ...row, assigneeUserId: BEN.id }),
+      "the list sets a due day": () => list.update({ ...row, dueOn: "2026-12-31" }),
+      "the list deletes": () => list.delete(row),
+      "the list adds": () => list.insert({ id: uuidv7(), title: "Added", status: TaskStatus.Todo, assigneeUserId: ADA.id, dueOn: null, billable: true }),
+    };
+
+    for (const [name, call] of Object.entries(refused)) {
+      assert(throws(call) instanceof ForbiddenError, `${name} threw ${throws(call)}`);
+      equal(stored(), before, `${name} left the task as stored`);
+    }
+
+    equal(count(), tasks, "no task was added or deleted");
+
+    // What the hook was told is worked out from the stored task.
+    told.length = 0;
+    throws(() => saveTask({ ...kept, title: "Renamed", change: TaskChange.Status } as never));
+    throws(() => list.update({ ...row, title: "Renamed", change: TaskChange.Status } as never));
+    throws(() => saveTask({ clientId: HARBOR.id, title: "New" }));
+    equal(told, [TaskChange.Edit, TaskChange.Edit, TaskChange.Add]);
   });
 
   test("the functions an app calls from its own code ask no hook", () => {

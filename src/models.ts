@@ -137,12 +137,33 @@ export const CLIENT_WORDS: Words = {
  * a page of many tasks they are what the app's page limited the page to.
  * A field is null when the request names no such thing: a task about no
  * record, a task nobody is assigned, or a page of everyone's tasks.
+ * change is what a request with the ManageTasks action does to the task,
+ * and null for every other request, such as a page that asks whether to
+ * draw the controls of a task.
  */
 export interface WorkTasksRequest {
   userId: string;
   subject: Subject | null;
   clientId: string | null;
   assigneeUserId: string | null;
+  change: TaskChange | null;
+}
+
+/**
+ * What a request with the ManageTasks action does to a task. The package
+ * works it out from the stored task and what was sent, so an app's
+ * authorize hook can let a person set the status of a task and not rename
+ * or reassign it.
+ */
+export enum TaskChange {
+  /** A new task. */
+  Add = "add",
+
+  /** The status of a stored task and nothing else: started, done or open again. */
+  Status = "status",
+
+  /** Any other field of a stored task, with or without its status. */
+  Edit = "edit",
 }
 
 /** What an app's page decides about a page of the package. */

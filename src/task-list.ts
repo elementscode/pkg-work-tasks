@@ -5,6 +5,7 @@ import {
   ListedTask,
   PageOptions,
   Subject,
+  TaskChange,
   TaskListData,
   TaskStatus,
   WorkTasksAction,
@@ -75,6 +76,7 @@ function addListed(item: Partial<ListedTask>): ListedTask {
     subject: subjectOf(item),
     clientId,
     assigneeUserId: isId(item.assigneeUserId) ? item.assigneeUserId : null,
+    change: TaskChange.Add,
   });
 
   checkClientOffered(clientId);
@@ -116,13 +118,23 @@ function changeListed(item: ListedTask): ListedTask {
     || stored.subjectId !== subject.id
     || stored.clientId !== clientId
   ) {
-    authorize(WorkTasksAction.ManageTasks, { subject, clientId });
+    authorize(WorkTasksAction.ManageTasks, { subject, clientId, change: TaskChange.Edit });
 
     throw new NotFoundError("No task has that id.");
   }
 
+  // A row that keeps the stored title, assignee and due day changes the
+  // status and nothing else.
+  const statusOnly = item.title === stored.title
+    && (item.assigneeUserId ?? null) === stored.assigneeUserId
+    && (item.dueOn ?? null) === stored.dueOn
+    && item.status !== stored.status;
+
   // The hook is asked about the stored task, never about the row sent.
-  authorize(WorkTasksAction.ManageTasks, aboutTask(stored));
+  authorize(WorkTasksAction.ManageTasks, {
+    ...aboutTask(stored),
+    change: statusOnly ? TaskChange.Status : TaskChange.Edit,
+  });
 
   return db.tx(() => {
     recordTask({
