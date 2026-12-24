@@ -149,12 +149,49 @@ export function listBoardTasks(filter: TaskFilter, doneCount: number): TaskWithT
  * @server
  */
 export function findTask(id: string): TaskWithTotals {
-  if (!isId(id)) {
+  const task = storedTask(id);
+
+  if (task === null) {
     throw new NotFoundError("No task has that id.");
   }
 
-  return db.query<TaskWithTotals>(selectTasks(sql`t.id = ${id}`, sql``))
-    .firstOrThrow("No task has that id.");
+  return task;
+}
+
+/**
+ * The task with an id, as findTask gives it, or null when no task has the
+ * id.
+ *
+ * @server
+ */
+export function storedTask(id: string): TaskWithTotals | null {
+  if (!isId(id)) {
+    return null;
+  }
+
+  return db.query<TaskWithTotals>(selectTasks(sql`t.id = ${id}`, sql``)).first() ?? null;
+}
+
+/**
+ * The task a browser named by id, for an action. For an id no task has, a
+ * caller the hook refuses for the action gets the ForbiddenError a stored
+ * task would give, so the answer does not say whether the id names a task.
+ * Only a caller the hook allows gets the NotFoundError. `about` is what the
+ * hook is asked about when there is no task. The caller then asks the hook
+ * about the task returned.
+ *
+ * @server
+ */
+export function taskNamed(id: string, action: WorkTasksAction, about: About = {}): TaskWithTotals {
+  const task = storedTask(id);
+
+  if (task === null) {
+    authorize(action, about);
+
+    throw new NotFoundError("No task has that id.");
+  }
+
+  return task;
 }
 
 /* What a task will hold: the input over the stored row, checked. */
@@ -338,7 +375,7 @@ export function addTask(input: NewTask, id: string | null): Task {
 export function saveTask(input: NewTask): Task {
   requireUser();
 
-  const stored = input.id === undefined ? null : findTask(input.id);
+  const stored = input.id === undefined ? null : taskNamed(input.id, WorkTasksAction.ManageTasks);
   const before = stored === null ? null : aboutTask(stored);
   const after = aboutSaved(input, stored);
 
@@ -408,7 +445,7 @@ function sameRecord(a: About, b: About): boolean {
 export function setTaskStatus(id: string, status: TaskStatus): Task {
   requireUser();
 
-  const stored = findTask(id);
+  const stored = taskNamed(id, WorkTasksAction.ManageTasks);
 
   authorize(WorkTasksAction.ManageTasks, aboutTask(stored));
 

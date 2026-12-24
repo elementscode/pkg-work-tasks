@@ -17,7 +17,7 @@ import {
 } from "../../models";
 import { pageContext } from "../../page-data";
 import { listProjectOptions } from "../../projects";
-import { findTask } from "../../tasks";
+import { taskNamed } from "../../tasks";
 import { listTimeEntriesPage } from "../../time";
 import { taskWithoutMoney, timeWithoutMoney } from "../../viewer";
 
@@ -92,8 +92,9 @@ export interface TaskLinks {
 /**
  * Loads the page of the task whose id is `req.params.id`, so an app routes
  * it at an address that ends in `:id`. The query's `page` is the page of the task's time.
- * It throws a NotFoundError when no task has the id. The authorize hook is
- * given the task's record, client and assignee. It has a route's
+ * It throws a NotFoundError when no task has the id, and a ForbiddenError
+ * instead for a person the hook refuses the Read action with no task. The
+ * authorize hook is given the task's record, client and assignee. It has a route's
  * signature, so an app's route passes its own req and res, and options for
  * the page's words and for no billing. With no billing the task's time is
  * not read.
@@ -103,7 +104,7 @@ export interface TaskLinks {
 export default function load(req: Request, res: Response, shown: PageOptions = {}): TaskData {
   requireUser();
 
-  const task = findTask(String(req.params?.id ?? ""));
+  const task = taskNamed(String(req.params?.id ?? ""), WorkTasksAction.Read);
 
   authorize(WorkTasksAction.Read, aboutTask(task));
 

@@ -11,7 +11,7 @@ import {
   localDay,
 } from "./models";
 import { checkClientOffered } from "./projects";
-import { addTask, findTask, recordTask } from "./tasks";
+import { addTask, recordTask, storedTask } from "./tasks";
 
 /* How long a finished task stays on a record's list. */
 const DONE_DAYS = 30;
@@ -104,13 +104,20 @@ function changeListed(item: ListedTask): ListedTask {
   requireUser();
 
   const subject = subjectOf(item);
-  const stored = findTask(item.id);
+  const clientId = checkedId(item.clientId, "A task's client");
+  const stored = storedTask(item.id);
 
+  // No task, or a task of another list. A person the hook refuses for the
+  // list is refused here as for a task of the list, so the answer does not
+  // say whether the id names a task.
   if (
-    stored.subjectKind !== subject.kind
+    stored === null
+    || stored.subjectKind !== subject.kind
     || stored.subjectId !== subject.id
-    || stored.clientId !== item.clientId
+    || stored.clientId !== clientId
   ) {
+    authorize(WorkTasksAction.ManageTasks, { subject, clientId });
+
     throw new NotFoundError("No task has that id.");
   }
 

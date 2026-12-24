@@ -159,27 +159,55 @@ export function listProjectOptions(filter: ProjectFilter = {}): ProjectOption[] 
  * @server
  */
 export function findProject(id: string, filter: ProjectFilter = {}): ProjectWithTotals {
-  if (!isId(id)) {
+  const project = storedProject(id, filter);
+
+  if (project === null) {
     throw new NotFoundError("No project has that id.");
+  }
+
+  return project;
+}
+
+/**
+ * The project with an id, as findProject gives it, or null when no project
+ * has the id or the project does not pass the filter.
+ *
+ * @server
+ */
+export function storedProject(id: string, filter: ProjectFilter = {}): ProjectWithTotals | null {
+  if (!isId(id)) {
+    return null;
   }
 
   const where = sql`p.id = ${id} and ${projectFilter(filter)}`;
 
-  return db.query<ProjectWithTotals>(selectProjects(where, sql``, filter.assigneeUserId))
-    .firstOrThrow("No project has that id.");
+  return db.query<ProjectWithTotals>(selectProjects(where, sql``, filter.assigneeUserId)).first() ?? null;
 }
 
-/* The stored row of a project, with no totals. */
-function readProject(id: string): Project {
+/* The stored row of a project, with no totals, or null when no project has
+   the id. */
+function readProject(id: string): Project | null {
   if (!isId(id)) {
-    throw new NotFoundError("No project has that id.");
+    return null;
   }
 
   return db.query<Project>`
     select ${projectColumns()}
     from workTasks.projects p
     where p.id = ${id}
-  `.firstOrThrow("No project has that id.");
+  `.first() ?? null;
+}
+
+/* The stored row of a project, or a NotFoundError when no project has the
+   id. */
+function projectOrThrow(id: string): Project {
+  const project = readProject(id);
+
+  if (project === null) {
+    throw new NotFoundError("No project has that id.");
+  }
+
+  return project;
 }
 
 /* What a project will hold: the input over the stored row, checked. */
@@ -272,7 +300,7 @@ export function recordProject(input: NewProject): Project {
       `.firstOrThrow();
     }
 
-    const stored = readProject(input.id);
+    const stored = projectOrThrow(input.id);
     const changed = checkedProject(input, stored);
 
     checkNameFree(changed.clientId, changed.name, stored.id);
@@ -329,6 +357,16 @@ export function saveProject(input: NewProject): Project {
   requireUser();
 
   const stored = input.id === undefined ? null : readProject(input.id);
+
+  // An id no project has. A person the hook refuses is refused here as for
+  // a project that is stored, so the answer does not say whether the id
+  // names a project.
+  if (input.id !== undefined && stored === null) {
+    authorize(WorkTasksAction.ManageProjects);
+
+    throw new NotFoundError("No project has that id.");
+  }
+
   const given = { clientId: isId(input.clientId) ? input.clientId : null };
   const about = stored === null ? given : { clientId: stored.clientId };
 

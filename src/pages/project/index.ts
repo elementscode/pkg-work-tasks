@@ -1,4 +1,4 @@
-import { Request, Response } from "@elements/app";
+import { NotFoundError, Request, Response } from "@elements/app";
 import { authorize, requireUser, workTasksOptions } from "../../configure";
 import {
   ClientOption,
@@ -12,7 +12,7 @@ import {
   localDay,
 } from "../../models";
 import { clientsInScope, pageContext, scopeFilter, scopeOf } from "../../page-data";
-import { findProject } from "../../projects";
+import { storedProject } from "../../projects";
 import { listBoardTasks } from "../../tasks";
 import { listTimeEntriesPage } from "../../time";
 import { projectWithoutMoney, taskWithoutMoney, timeWithoutMoney } from "../../viewer";
@@ -93,7 +93,17 @@ export default function load(req: Request, res: Response, limit: PageScope = {})
   requireUser();
 
   const scope = scopeOf(limit);
-  const project = findProject(String(req.params?.id ?? ""), scopeFilter(scope));
+  const project = storedProject(String(req.params?.id ?? ""), scopeFilter(scope));
+
+  // No project, or one outside what the page is limited to. A person the
+  // hook refuses is refused here as for a project that is stored, so the
+  // answer does not say whether the id names a project.
+  if (project === null) {
+    authorize(WorkTasksAction.Read, scope);
+
+    throw new NotFoundError("No project has that id.");
+  }
+
   const about = { clientId: project.clientId, assigneeUserId: scope.assigneeUserId };
 
   authorize(WorkTasksAction.Read, about);

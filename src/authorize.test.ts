@@ -1,4 +1,4 @@
-import { AuthError, ForbiddenError, NotFoundError, test, assert, equal, throws, db, uuidv7 } from "@elements/app";
+import { AuthError, ForbiddenError, NotFoundError, ValidationError, test, assert, equal, throws, db, uuidv7 } from "@elements/app";
 import { readFileSync, readdirSync } from "#fs";
 import { allowed, configure } from "./configure";
 import { ListedTask, TaskStatus, UnbilledLine, WorkTasksAction, WorkTasksRequest } from "./models";
@@ -13,7 +13,7 @@ import { recordProject, saveProject } from "./projects";
 import { recordTask, saveTask, setTaskStatus } from "./tasks";
 import { deleteTimeEntry, logTime, recordTime, updateTimeEntry } from "./time";
 import { createInvoiceFor, markBilled } from "./unbilled";
-import { ADA, BEN, HARBOR, LINE_ONE, NORTHWIND, RESPONSE, allowOnly, request, setUp } from "./test-data";
+import { ADA, BEN, HARBOR, LINE_ONE, NORTHWIND, NO_ID, RESPONSE, allowOnly, request, setUp } from "./test-data";
 
 /* Two invented records of an app that tasks are about. */
 const DEAL_A = { kind: "deal", id: "a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1" };
@@ -665,6 +665,171 @@ test("authorize", () => {
     // A page that is not limited holds everything.
     equal(names(projectsLoad(request(), RESPONSE).projects), ["Ada's alone", "Harbor site", "Northwind site"]);
     equal(minutes(projectLoad(request({ id: harborSite.id }), RESPONSE).entries), [20, 30, 40]);
+  });
+
+  test("a refused person gets one answer for an id that names a row and an id that names none", () => {
+    setUp();
+
+    const made = rows();
+    const listed = recordTask({ clientId: HARBOR.id, title: "Listed", subject: DEAL_A });
+    const elsewhere = recordTask({ clientId: HARBOR.id, title: "Elsewhere", subject: DEAL_B });
+    const list = loadTaskList(DEAL_A, HARBOR.id).tasks;
+    const row = list.get(listed.id) as ListedTask;
+    const onlyNorthwind = { onlyClient: NORTHWIND.id };
+
+    /* Every function a browser reaches that takes the id of a row: the
+       action a hook refuses, the id of a stored row, the call, and the
+       error a person the hook allows gets for an id no row has. */
+    const named: { name: string; refused: WorkTasksAction; stored: string; missing: unknown; call: (id: string) => unknown }[] = [
+      {
+        name: "task load",
+        refused: WorkTasksAction.Read,
+        stored: made.home.id,
+        missing: NotFoundError,
+        call: (id) => taskLoad(request({ id }), RESPONSE),
+      },
+      {
+        name: "project load",
+        refused: WorkTasksAction.Read,
+        stored: made.website.id,
+        missing: NotFoundError,
+        call: (id) => projectLoad(request({ id }), RESPONSE),
+      },
+      {
+        name: "project load limited to another client",
+        refused: WorkTasksAction.Read,
+        stored: made.website.id,
+        missing: NotFoundError,
+        call: (id) => projectLoad(request({ id }), RESPONSE, onlyNorthwind),
+      },
+      {
+        name: "saveTask",
+        refused: WorkTasksAction.ManageTasks,
+        stored: made.home.id,
+        missing: NotFoundError,
+        call: (id) => saveTask({ id, clientId: HARBOR.id, title: "Home" }),
+      },
+      {
+        name: "setTaskStatus",
+        refused: WorkTasksAction.ManageTasks,
+        stored: made.home.id,
+        missing: NotFoundError,
+        call: (id) => setTaskStatus(id, TaskStatus.Doing),
+      },
+      {
+        name: "saveProject",
+        refused: WorkTasksAction.ManageProjects,
+        stored: made.website.id,
+        missing: NotFoundError,
+        call: (id) => saveProject({ id, clientId: HARBOR.id, name: "Site" }),
+      },
+      {
+        name: "logTime for oneself",
+        refused: WorkTasksAction.LogTime,
+        stored: made.home.id,
+        missing: ValidationError,
+        call: (id) => logTime({ taskId: id, workedOn: "2026-12-22", minutes: 30 }),
+      },
+      {
+        name: "logTime for someone else",
+        refused: WorkTasksAction.ManageTime,
+        stored: made.home.id,
+        missing: ValidationError,
+        call: (id) => logTime({ taskId: id, userId: BEN.id, workedOn: "2026-12-22", minutes: 30 }),
+      },
+      {
+        name: "updateTimeEntry of one's own",
+        refused: WorkTasksAction.LogTime,
+        stored: made.adas.id,
+        missing: NotFoundError,
+        call: (id) => updateTimeEntry(id, { minutes: 45 }),
+      },
+      {
+        name: "updateTimeEntry of someone else's",
+        refused: WorkTasksAction.ManageTime,
+        stored: made.bens.id,
+        missing: NotFoundError,
+        call: (id) => updateTimeEntry(id, { minutes: 45 }),
+      },
+      {
+        name: "deleteTimeEntry of one's own",
+        refused: WorkTasksAction.LogTime,
+        stored: made.adas.id,
+        missing: NotFoundError,
+        call: (id) => deleteTimeEntry(id),
+      },
+      {
+        name: "deleteTimeEntry of someone else's",
+        refused: WorkTasksAction.ManageTime,
+        stored: made.bens.id,
+        missing: NotFoundError,
+        call: (id) => deleteTimeEntry(id),
+      },
+      {
+        name: "a list's update",
+        refused: WorkTasksAction.ManageTasks,
+        stored: listed.id,
+        missing: NotFoundError,
+        call: (id) => list.update({ ...row, id, status: TaskStatus.Done }),
+      },
+      {
+        name: "a list's update of another list's task",
+        refused: WorkTasksAction.ManageTasks,
+        stored: elsewhere.id,
+        missing: NotFoundError,
+        call: (id) => list.update({ ...row, id, status: TaskStatus.Done }),
+      },
+    ];
+
+    // The table names every @rpc function and page that takes a row's id,
+    // so one added later and left out fails here.
+    const noId = ["createInvoiceFor", "projects load", "tasks load", "time load", "unbilled load"];
+    const reached = new Set(noId);
+
+    for (const each of named) {
+      const page = each.name.indexOf(" load");
+
+      // A handler of the live list is neither an @rpc function nor a page.
+      if (!each.name.startsWith("a list's")) {
+        reached.add(page < 0 ? each.name.split(" ")[0] : each.name.slice(0, page + " load".length));
+      }
+    }
+
+    equal([...reached].sort(), browserReachable());
+
+    /* What an answer tells a caller: the error's class, status and text. */
+    const answer = (call: () => unknown): unknown[] => {
+      const err = throws(call) as (Error & { status?: number }) | null;
+
+      return [err?.constructor.name, err?.status, err?.message];
+    };
+
+    const before = counts();
+
+    for (const each of named) {
+      allowOnly(ACTIONS.filter((action) => action !== each.refused));
+
+      const stored = answer(() => each.call(each.stored));
+
+      equal(stored[0], "ForbiddenError", `${each.name}, an id that names a row`);
+      equal(answer(() => each.call(NO_ID)), stored, `${each.name}, an id that names no row`);
+      equal(answer(() => each.call("not an id")), stored, `${each.name}, a text that is no id`);
+    }
+
+    equal(counts(), before, "nothing was written");
+
+    // A person the hook allows is told the id names no row.
+    setUp();
+
+    for (const each of named) {
+      const err = throws(() => each.call(NO_ID));
+
+      assert(err instanceof (each.missing as typeof Error), `${each.name} threw ${err}`);
+    }
+
+    // Outside what a page or a list is limited to is the answer of no row.
+    assert(throws(() => projectLoad(request({ id: made.website.id }), RESPONSE, onlyNorthwind)) instanceof NotFoundError);
+    assert(throws(() => list.update({ ...row, id: elsewhere.id })) instanceof NotFoundError);
   });
 
   test("the functions an app calls from its own code ask no hook", () => {

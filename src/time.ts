@@ -70,17 +70,28 @@ function aboutTaskOf(taskId: string): About {
   return task ? aboutTask(task) : {};
 }
 
-/* The stored row of a time entry. */
+/* The stored row of the time entry a browser named by id. For an id no
+   entry has, a person who would be refused for some stored entry, which is
+   one without both the LogTime and the ManageTime action, gets the same
+   ForbiddenError, so the answer does not say whether the id names an entry.
+   Only a person with both gets the NotFoundError. */
 function readTimeEntry(id: string): TimeEntry {
-  if (!isId(id)) {
+  const entry = isId(id)
+    ? db.query<TimeEntry>`
+      select ${timeEntryColumns()}
+      from workTasks.timeEntries e
+      where e.id = ${id}
+    `.first()
+    : undefined;
+
+  if (!entry) {
+    authorize(WorkTasksAction.LogTime);
+    authorize(WorkTasksAction.ManageTime);
+
     throw new NotFoundError("No time entry has that id.");
   }
 
-  return db.query<TimeEntry>`
-    select ${timeEntryColumns()}
-    from workTasks.timeEntries e
-    where e.id = ${id}
-  `.firstOrThrow("No time entry has that id.");
+  return entry;
 }
 
 /**
