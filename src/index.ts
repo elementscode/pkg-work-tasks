@@ -10,6 +10,7 @@ export {
   saveTask,
   setTaskStatus,
 } from "./tasks";
+export { loadTaskList } from "./task-list";
 export {
   deleteTimeEntry,
   listTimeEntries,

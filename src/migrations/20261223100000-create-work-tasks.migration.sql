@@ -96,6 +96,13 @@ create table if not exists workTasks.tasks (
 
   -- The project the task is part of. Null is a task with no project.
   projectId uuid,
+
+  -- The record the task is about, when the app names one: subjectKind is a
+  -- word the app chooses, such as deal or invoice, and subjectId is a row of
+  -- another package, which subjectKind names. A plain id the app fills and
+  -- not a foreign key. Both are null for a task about its client alone.
+  subjectKind text,
+  subjectId uuid,
   title text not null,
   notes text,
   status workTasks.taskStatus not null default 'todo',
@@ -125,6 +132,10 @@ create table if not exists workTasks.tasks (
   constraint tasksNotesGiven check (notes <> ''),
   constraint tasksRate check (rateCents >= 0),
 
+  -- A subject is a kind and an id together, or neither.
+  constraint tasksSubjectWhole check ((subjectKind is null) = (subjectId is null)),
+  constraint tasksSubjectKind check (subjectKind ~ '^[a-z][a-z0-9-]{0,39}$'),
+
   -- A task has a completedAt exactly when it is done.
   constraint tasksCompleted check ((status = 'done') = (completedAt is not null))
 );
@@ -143,9 +154,44 @@ create index if not exists tasksDueOn on workTasks.tasks (dueOn);
 
 create index if not exists tasksCompletedAt on workTasks.tasks (completedAt);
 
+-- The tasks about one record, as a record's task list reads them.
+create index if not exists tasksSubject
+  on workTasks.tasks (subjectKind, subjectId)
+  where subjectId is not null;
+
 create or replace trigger tasksTouchUpdatedAt
   before update on workTasks.tasks
   for each row execute function workTasks.touchUpdatedAt();
+
+-- Tells every open task list that a task about a record was written. A task
+-- list is a live view of workTasks.tasks, and each app server listens on the
+-- channel named below. The message is the id of the task, and the app server
+-- reads the row before a browser is sent it. With this trigger a write from
+-- any place is live: a page, a hook of another package, a job, or SQL typed
+-- by hand. A task about no record is on no list, and sends no message.
+create or replace function workTasks.notifyTaskLists()
+returns trigger
+language plpgsql
+as $$
+declare
+  written record;
+begin
+  written := coalesce(new, old);
+
+  if written.subjectId is not null or (tg_op = 'UPDATE' and old.subjectId is not null) then
+    perform pg_notify(
+      channel_name('workTasks.tasks'),
+      json_build_object('op', lower(tg_op), 'id', written.id)::text
+    );
+  end if;
+
+  return null;
+end;
+$$;
+
+create or replace trigger tasksNotifyTaskLists
+  after insert or update or delete on workTasks.tasks
+  for each row execute function workTasks.notifyTaskLists();
 
 create table if not exists workTasks.timeEntries (
   id uuid primary key default uuidGenerateV7(),

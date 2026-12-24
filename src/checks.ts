@@ -1,5 +1,5 @@
 import { ValidationError } from "@elements/app";
-import { isDay } from "./models";
+import { Subject, isDay } from "./models";
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -18,6 +18,17 @@ export function checkedId(text: unknown, what: string): string {
   }
 
   return text;
+}
+
+const KIND = /^[a-z][a-z0-9-]{0,39}$/;
+
+/** The record a task is about, or a ValidationError that says what is wrong with it. */
+export function checkedSubject(subject: Subject): Subject {
+  if (typeof subject?.kind !== "string" || !KIND.test(subject.kind)) {
+    throw new ValidationError("A record's kind is a lower case word such as deal.");
+  }
+
+  return { kind: subject.kind, id: checkedId(subject.id, "The record a task is about") };
 }
 
 /** The day, or a ValidationError that names the field. */

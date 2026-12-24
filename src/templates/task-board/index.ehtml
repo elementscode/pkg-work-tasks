@@ -7,6 +7,7 @@ import { Field } from "@elements/ui/field";
 import { Input } from "@elements/ui/input";
 import { NativeSelect } from "@elements/ui/native-select";
 import {
+  CLIENT_WORDS,
   ClientOption,
   ProjectOption,
   ProjectStatus,
@@ -14,6 +15,8 @@ import {
   TaskStatus,
   TaskWithTotals,
   UserOption,
+  Words,
+  capitalized,
   clientName,
   formatDay,
   formatHours,
@@ -203,6 +206,8 @@ function onStatusChange(event: Event, task: TaskWithTotals, draft: BoardDraft): 
   projects: ProjectOption[],
   taskHref: (id: string) => string,
   today: string,
+  words: Words = CLIENT_WORDS,
+  billing: boolean = true,
   canManage: boolean = false,
   clientId: string = "",
   projectId: string = "",
@@ -228,19 +233,19 @@ function onStatusChange(event: Event, task: TaskWithTotals, draft: BoardDraft): 
         <Input name="title" value={draft.title} placeholder="What needs doing" required />
       </Field>
 
-      <Field e:if={clientId === ""} label="Client" class="work-tasks-board-add-field">
+      <Field e:if={clientId === ""} label={capitalized(words.client)} class="work-tasks-board-add-field">
         <NativeSelect
           name="clientId"
           value={draft.clientId}
           options={clientChoices(clients)}
-          placeholder="Choose a client"
+          placeholder={`Choose a ${words.client}`}
           required
           block
           onchange={() => onClientChange(draft)}
         />
       </Field>
 
-      <Field e:if={projectId === ""} label="Project" class="work-tasks-board-add-field">
+      <Field e:if={projectId === "" && projects.length > 0} label="Project" class="work-tasks-board-add-field">
         <NativeSelect
           name="projectId"
           value={draft.projectId}
@@ -290,7 +295,7 @@ function onStatusChange(event: Event, task: TaskWithTotals, draft: BoardDraft): 
                   e:if={task.dueOn !== null}
                   class={["work-tasks-card-due", isPastDue(task, today) && "is-late"]}
                 >{dueText(task, today)}</span>
-                <span class="work-tasks-card-hours">{formatHours(task.minutes)}</span>
+                <span e:if={billing} class="work-tasks-card-hours">{formatHours(task.minutes)}</span>
               </div>
 
               <NativeSelect

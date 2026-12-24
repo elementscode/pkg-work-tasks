@@ -14,6 +14,8 @@ import {
   TaskStatus,
   TaskWithTotals,
   UserOption,
+  Words,
+  capitalized,
   clientName,
   formatDay,
   formatHours,
@@ -31,8 +33,8 @@ interface Choice {
   label: string;
 }
 
-function clientChoices(clients: ClientOption[]): Choice[] {
-  return [{ value: "", label: "Every client" }].concat(
+function clientChoices(clients: ClientOption[], words: Words): Choice[] {
+  return [{ value: "", label: `Every ${words.client}` }].concat(
     clients.map((client) => ({ value: client.id, label: client.name })),
   );
 }
@@ -53,7 +55,10 @@ function assigneeChoices(users: UserOption[], currentUserId: string | null): Cho
     first.push({ value: "me", label: "Me" });
   }
 
-  return first.concat(users.map((user) => ({ value: user.id, label: user.name })));
+  // "Me" is the current person, so their name is not offered a second time.
+  const others = users.filter((user) => user.id !== currentUserId);
+
+  return first.concat(others.map((user) => ({ value: user.id, label: user.name })));
 }
 
 /**
@@ -134,7 +139,7 @@ function summary(data: TasksData): string {
  */
 <Tasks (data: TasksData, links: TasksLinks)>
   <div class="work-tasks-tasks stack is-lg" oninsert={() => reloadWhenStale()}>
-    <PageHeader label="Work" title={data.title}>
+    <PageHeader label={data.words.area} title={data.title}>
       <Tabs value={data.view}>
         <TabsList label="View">
           <TabsTriggerLink value="board" href={tasksQuery(data.filter, "board")}>Board</TabsTriggerLink>
@@ -154,12 +159,13 @@ function summary(data: TasksData): string {
       <NativeSelect
         name="client"
         value={data.filter.client}
-        options={clientChoices(data.clients)}
-        aria-label="Client"
+        options={clientChoices(data.clients, data.words)}
+        aria-label={capitalized(data.words.client)}
         onchange={onClientChange}
       />
 
       <NativeSelect
+        e:if={data.projects.length > 0}
         name="project"
         value={data.filter.project}
         options={projectChoices(data.projects, data.filter.client)}
@@ -194,6 +200,8 @@ function summary(data: TasksData): string {
       projects={data.projects}
       taskHref={links.task}
       today={data.today}
+      words={data.words}
+      billing={data.billing}
       canManage={data.canManage}
       defaultClientId={data.filter.client}
       defaultProjectId={data.filter.project}
@@ -213,11 +221,11 @@ function summary(data: TasksData): string {
           <thead>
             <tr>
               <TableHead>Task</TableHead>
-              <TableHead>Client</TableHead>
-              <TableHead>Project</TableHead>
+              <TableHead>{capitalized(data.words.client)}</TableHead>
+              <TableHead e:if={data.projects.length > 0}>Project</TableHead>
               <TableHead>Assignee</TableHead>
               <TableHead>Due</TableHead>
-              <TableHead align="end">Hours</TableHead>
+              <TableHead e:if={data.billing} align="end">Hours</TableHead>
               <TableHead>Status</TableHead>
             </tr>
           </thead>
@@ -230,7 +238,7 @@ function summary(data: TasksData): string {
                 <a e:if={links.client !== null} href={links.client(task.clientId)}>{clientName(data.clients, task.clientId)}</a>
                 <span e:else>{clientName(data.clients, task.clientId)}</span>
               </TableCell>
-              <TableCell wrap>
+              <TableCell e:if={data.projects.length > 0} wrap>
                 <a e:if={task.projectId !== null && links.project !== null} href={links.project(task.projectId ?? "")}>
                   {task.projectName}
                 </a>
@@ -240,7 +248,7 @@ function summary(data: TasksData): string {
               <TableCell class={isPastDue(task, data.today) ? "work-tasks-tasks-late" : ""}>
                 {task.dueOn === null ? "" : formatDay(task.dueOn)}
               </TableCell>
-              <TableCell align="end" class="work-tasks-tasks-number">{formatHours(task.minutes)}</TableCell>
+              <TableCell e:if={data.billing} align="end" class="work-tasks-tasks-number">{formatHours(task.minutes)}</TableCell>
               <TableCell>
                 <Badge variant={taskStatusVariant(task.status)}>{taskStatusName(task.status)}</Badge>
               </TableCell>

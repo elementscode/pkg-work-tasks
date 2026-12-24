@@ -1,0 +1,89 @@
+@layer reset, tokens, base, components, templates, utilities, overrides;
+
+@layer templates {
+  .work-tasks-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  .work-tasks-list-rows {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* The box stands on the title's first line, whatever the title wraps to. */
+  .work-tasks-list-row {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .work-tasks-list-text {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .work-tasks-list-title {
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+    overflow-wrap: anywhere;
+  }
+
+  .work-tasks-list-row.is-done .work-tasks-list-title {
+    color: var(--ink-soft);
+    font-weight: var(--weight-regular);
+    text-decoration: line-through;
+  }
+
+  .work-tasks-list-facts {
+    color: var(--ink-soft);
+    font-size: var(--text-caption);
+  }
+
+  .work-tasks-list-facts.is-late {
+    color: var(--danger-ink);
+    font-weight: var(--weight-medium);
+  }
+
+  .work-tasks-list-empty {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+  }
+
+  /* The title takes the line, and the day and the button the next one when
+     the card is narrow. */
+  .work-tasks-list-add {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .work-tasks-list-add .work-tasks-list-add-title {
+    flex: 1 1 12rem;
+    min-width: 0;
+  }
+
+  .work-tasks-list-add .work-tasks-list-add-due {
+    flex: 1 1 9rem;
+    min-width: 0;
+  }
+
+  /* The line a refused write is explained on. It keeps its height while
+     empty, so a message never moves the list. */
+  .work-tasks-list-error {
+    min-height: calc(var(--text-sm) * var(--leading-body));
+    margin: 0;
+    color: var(--danger-ink);
+    font-size: var(--text-sm);
+  }
+}

@@ -1,0 +1,161 @@
+import "./style.css";
+import { uuidv7 } from "@elements/app";
+import { Button } from "@elements/ui/button";
+import { Checkbox } from "@elements/ui/checkbox";
+import type { ChangeDetails } from "@elements/ui/checkbox";
+import { Input } from "@elements/ui/input";
+import {
+  ListedTask,
+  TaskListData,
+  TaskListLinks,
+  TaskStatus,
+  UserOption,
+  formatDay,
+  userName,
+} from "../../models";
+
+/** The task being typed into a list, and what the last write said. */
+interface ListDraft {
+  title: string;
+  dueOn: string;
+  error: string;
+}
+
+function isDone(task: ListedTask): boolean {
+  return task.status === TaskStatus.Done;
+}
+
+function isLate(task: ListedTask, today: string): boolean {
+  return task.dueOn !== null && task.dueOn < today && !isDone(task);
+}
+
+/* The tasks in the order the list draws them: the ones that were not done
+   when the page was made, the soonest due first, then the ones that were.
+   A task finished on this page keeps its place, so a click moves nothing. */
+function ordered(tasks: Iterable<ListedTask>, settled: string[]): ListedTask[] {
+  const rank = (task: ListedTask) => (settled.includes(task.id) ? 1 : 0);
+
+  return [...tasks].sort((a, b) => {
+    return rank(a) - rank(b)
+      || (a.dueOn ?? "9999").localeCompare(b.dueOn ?? "9999")
+      || +new Date(a.createdAt) - +new Date(b.createdAt)
+      || a.id.localeCompare(b.id);
+  });
+}
+
+function settledOf(tasks: Iterable<ListedTask>): string[] {
+  return [...tasks].filter(isDone).map((task) => task.id);
+}
+
+/* The due day, and the person when the task is somebody else's. */
+function facts(task: ListedTask, users: UserOption[], me: string | null, today: string): string {
+  const parts: string[] = [];
+
+  if (task.dueOn !== null) {
+    parts.push(`${isLate(task, today) ? "Past due" : "Due"} ${formatDay(task.dueOn)}`);
+  }
+
+  if (task.assigneeUserId !== null && task.assigneeUserId !== me) {
+    parts.push(userName(users, task.assigneeUserId));
+  }
+
+  return parts.join(" · ");
+}
+
+/* Adds the typed task to the list, assigned to the person who typed it. */
+function onAdd(data: TaskListData, draft: ListDraft): void {
+  draft.error = "";
+
+  try {
+    data.tasks.insert({
+      id: uuidv7(),
+      createdAt: new Date(),
+      clientId: data.clientId,
+      subjectKind: data.subject.kind,
+      subjectId: data.subject.id,
+      title: draft.title.trim(),
+      status: TaskStatus.Todo,
+      assigneeUserId: data.currentUserId,
+      dueOn: draft.dueOn === "" ? null : draft.dueOn,
+      billable: data.billable,
+      completedAt: null,
+    }, () => {
+      draft.title = "";
+      draft.dueOn = "";
+    });
+  } catch (err) {
+    draft.error = (err as Error).message;
+  }
+}
+
+/* Marks a task done, or open again. A refused change puts the box back. */
+function onCheck(data: TaskListData, task: ListedTask, done: boolean, details: ChangeDetails, draft: ListDraft): void {
+  draft.error = "";
+
+  try {
+    data.tasks.update({
+      ...task,
+      status: done ? TaskStatus.Done : TaskStatus.Todo,
+      completedAt: done ? new Date() : null,
+    });
+  } catch (err) {
+    details.cancel();
+    draft.error = (err as Error).message;
+  }
+}
+
+/**
+ * The tasks about one record, for a card on the record's page: each open
+ * task with a box that completes it and its due day, the ones finished
+ * lately under them, and a line that adds a task. data is what
+ * `loadTaskList` returns, and its rows are live: a task anyone adds,
+ * completes or changes shows without a reload. links is where the app
+ * routes the page of a task.
+ */
+<TaskList (
+  data: TaskListData,
+  links: TaskListLinks,
+  private settled: string[] = settledOf(data.tasks),
+  private draft: ListDraft = { title: "", dueOn: "", error: "" },
+)>
+  <div class="work-tasks-list">
+    <ul class="work-tasks-list-rows">
+      <li
+        e:for={task of ordered(data.tasks, settled)}
+        class={["work-tasks-list-row", isDone(task) && "is-done"]}
+      >
+        <Checkbox
+          checked={isDone(task)}
+          disabled={!data.canManage}
+          aria-label={`Done: ${task.title}`}
+          onCheckedChange={(done: boolean, details: ChangeDetails) => onCheck(data, task, done, details, draft)}
+        />
+
+        <div class="work-tasks-list-text">
+          <a class="work-tasks-list-title link-action" href={links.task(task.id)}>{task.title}</a>
+          <span
+            e:if={facts(task, data.users, data.currentUserId, data.today) !== ""}
+            class={["work-tasks-list-facts", isLate(task, data.today) && "is-late"]}
+          >{facts(task, data.users, data.currentUserId, data.today)}</span>
+        </div>
+      </li>
+    </ul>
+
+    <p e:if={data.tasks.length === 0} class="work-tasks-list-empty">No tasks yet.</p>
+
+    <form e:if={data.canManage} class="work-tasks-list-add" onsubmit={() => onAdd(data, draft)}>
+      <Input
+        class="work-tasks-list-add-title"
+        name="title"
+        value={draft.title}
+        placeholder="Add a task"
+        aria-label="New task"
+        required
+      />
+      <Input class="work-tasks-list-add-due" type="date" name="dueOn" value={draft.dueOn} aria-label="Due" />
+      <Button type="submit" variant="outline">Add</Button>
+    </form>
+
+    <p class="work-tasks-list-error" role="alert">{draft.error}</p>
+  </div>
+</TaskList>

@@ -1,12 +1,16 @@
 import { Request, Response } from "@elements/app";
 import { authorize, workTasksOptions } from "../../configure";
 import {
+  CLIENT_WORDS,
   ClientOption,
+  PageOptions,
+  Paged,
   ProjectOption,
   TaskWithTotals,
   TimeEntryRow,
   UserOption,
   WorkTasksAction,
+  Words,
   lastPage,
   localDay,
   pageNumber,
@@ -28,6 +32,15 @@ export interface TaskData {
   title: string;
   currency: string;
   today: string;
+
+  /** The nouns the page uses, from the app's page or CLIENT_WORDS. */
+  words: Words;
+
+  /**
+   * False when the app's page turned billing off: the page has no hours,
+   * no logged time, no Billable and no hourly rate.
+   */
+  billing: boolean;
   task: TaskWithTotals;
   clients: ClientOption[];
   users: UserOption[];
@@ -80,19 +93,26 @@ export interface TaskLinks {
  * Loads the page of the task whose id is `req.params.id`, so an app routes
  * it at an address that ends in `:id`. The query's `page` is the page of the task's time.
  * It throws a NotFoundError when no task has the id. It has a route's
- * signature, so an app's route passes its own req and res.
+ * signature, so an app's route passes its own req and res, and options for
+ * the page's words and for no billing. With no billing the task's time is
+ * not read.
  *
  * @server
  */
-export default function load(req: Request, res: Response): TaskData {
+export default function load(req: Request, res: Response, shown: PageOptions = {}): TaskData {
   authorize(WorkTasksAction.Read);
 
   const options = workTasksOptions();
   const context = pageContext();
   const task = findTask(String(req.params?.id ?? ""));
+  const billing = shown.billing !== false;
 
   let page = pageNumber(req.query?.page);
-  let time = listTimeEntriesPage({ taskId: task.id }, page, TASK_TIME_PAGE_SIZE);
+  let time: Paged<TimeEntryRow> = { rows: [], total: 0 };
+
+  if (billing) {
+    time = listTimeEntriesPage({ taskId: task.id }, page, TASK_TIME_PAGE_SIZE);
+  }
 
   // A page past the last one, as an old link can ask for, shows the last.
   if (time.rows.length === 0 && time.total > 0) {
@@ -100,10 +120,14 @@ export default function load(req: Request, res: Response): TaskData {
     time = listTimeEntriesPage({ taskId: task.id }, page, TASK_TIME_PAGE_SIZE);
   }
 
+  context.canBill = context.canBill && billing;
+
   return {
     title: task.title,
     currency: options.currency,
     today: localDay(new Date()),
+    words: shown.words ?? CLIENT_WORDS,
+    billing,
     task: context.canBill ? task : taskWithoutMoney(task),
     clients: context.clients,
     users: context.users,
@@ -114,6 +138,6 @@ export default function load(req: Request, res: Response): TaskData {
     entryTotal: time.total,
     canBill: context.canBill,
     canManage: context.canManageTasks,
-    canLogTime: context.canLogTime,
+    canLogTime: context.canLogTime && billing,
   };
 }

@@ -9,6 +9,11 @@
     align-items: start;
   }
 
+  /* With no time beside them the details are a column a form reads well in. */
+  .work-tasks-task-panels.is-alone {
+    grid-template-columns: minmax(0, 40rem);
+  }
+
   /* What the last save or the last logged time said. The line keeps its
      height while it says nothing. */
   .work-tasks-task-said {

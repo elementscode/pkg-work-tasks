@@ -250,7 +250,7 @@ function timeTitle(task: TaskWithTotals): string {
       </p>
     </PageHeader>
 
-    <div class="work-tasks-task-panels">
+    <div class={["work-tasks-task-panels", !data.billing && "is-alone"]}>
       <Card>
         <CardContent>
           <form onsubmit={() => onSave(data, form, save)}>
@@ -264,7 +264,22 @@ function timeTitle(task: TaskWithTotals): string {
                   <NativeSelect name="status" value={form.status} options={STATUS_CHOICES} block />
                 </Field>
 
-                <Field label="Project" disabled={!data.canManage}>
+                <Field label="Assignee" disabled={!data.canManage}>
+                  <NativeSelect
+                    name="assigneeUserId"
+                    value={form.assigneeUserId}
+                    options={assigneeChoices(data.users)}
+                    block
+                  />
+                </Field>
+              </FormRow>
+
+              <FormRow>
+                <Field label="Due" disabled={!data.canManage}>
+                  <Input type="date" name="dueOn" value={form.dueOn} />
+                </Field>
+
+                <Field e:if={data.projects.length > 0} label="Project" disabled={!data.canManage}>
                   <NativeSelect
                     name="projectId"
                     value={form.projectId}
@@ -274,32 +289,17 @@ function timeTitle(task: TaskWithTotals): string {
                 </Field>
               </FormRow>
 
-              <FormRow>
-                <Field label="Assignee" disabled={!data.canManage}>
-                  <NativeSelect
-                    name="assigneeUserId"
-                    value={form.assigneeUserId}
-                    options={assigneeChoices(data.users)}
-                    block
-                  />
-                </Field>
-
-                <Field label="Due" disabled={!data.canManage}>
-                  <Input type="date" name="dueOn" value={form.dueOn} />
-                </Field>
-              </FormRow>
-
               <Field
                 e:if={data.canBill}
                 label="Hourly rate"
-                description="Leave empty to use the project's or the client's rate."
+                description={`Leave empty to use the project's or the ${data.words.client}'s rate.`}
                 error={save.rateError}
                 disabled={!data.canManage}
               >
                 <Input name="rate" value={form.rate} placeholder="150" inputmode="decimal" />
               </Field>
 
-              <Field orientation="horizontal" label="Billable" disabled={!data.canManage}>
+              <Field e:if={data.billing} orientation="horizontal" label="Billable" disabled={!data.canManage}>
                 <Checkbox name="billable" checked={form.billable} />
               </Field>
 
@@ -317,6 +317,7 @@ function timeTitle(task: TaskWithTotals): string {
       </Card>
 
       <TableFrame
+        e:if={data.billing}
         id={TIME_ID}
         title={timeTitle(data.task)}
         page={data.page}

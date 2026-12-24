@@ -75,13 +75,28 @@
     font-weight: var(--weight-semibold);
   }
 
+  /* A column is never taller than the window has room for: its cards
+     scroll inside it, so a long Todo column does not make the page long.
+     What runs under the column's foot fades out, so a card is never cut
+     with a hard edge and a person sees that the column scrolls. The list
+     ends with padding as tall as the fade, so the last card scrolls clear
+     of it. */
   .work-tasks-board-cards {
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
+    max-height: max(22rem, calc(100dvh - 25rem));
     margin: 0;
     padding: 0;
+    padding-block-end: var(--space-6);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     list-style: none;
+    mask-image: linear-gradient(to bottom, var(--ink) calc(100% - var(--space-6)), transparent);
+  }
+
+  .work-tasks-board-cards:empty {
+    display: none;
   }
 
   .work-tasks-board-empty {

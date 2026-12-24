@@ -44,6 +44,8 @@ export function taskColumns(): Sql {
     t.updatedAt,
     t.clientId,
     t.projectId,
+    t.subjectKind,
+    t.subjectId,
     t.title,
     t.notes,
     t.status,

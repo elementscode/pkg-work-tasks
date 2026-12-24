@@ -1,3 +1,5 @@
+import type { LiveView } from "@elements/app";
+
 /** What a person can do with the work. The app's authorize hook is given one. */
 export enum WorkTasksAction {
   /** Open the tasks, task, projects, project and time pages. */
@@ -99,9 +101,56 @@ export interface ProjectWithTotals extends Project {
 }
 
 /**
- * One piece of work for a client. rateCents is an hourly rate that overrides
- * the project's and the client's, or null. completedAt is set exactly while
- * the status is done.
+ * A record of the app a task is about: kind is a word the app chooses, such
+ * as "deal", of a lower case letter and then up to 39 letters, digits and
+ * dashes, and id is the record's id.
+ */
+export interface Subject {
+  kind: string;
+  id: string;
+}
+
+/**
+ * The nouns the task pages use, in lower case. An app's page passes them to
+ * a page's load function, so one app says "Client" and another "Company".
+ * area is the small label over a page's title.
+ */
+export interface Words {
+  area: string;
+  client: string;
+  clients: string;
+}
+
+/** The words of a service business. Every page uses them when it is given none. */
+export const CLIENT_WORDS: Words = {
+  area: "Work",
+  client: "client",
+  clients: "clients",
+};
+
+/** What an app's page decides about a page of the package. */
+export interface PageOptions {
+  /** The nouns the page uses. CLIENT_WORDS when left out. */
+  words?: Words;
+
+  /**
+   * False for a business that does not bill its clients by the hour: the
+   * page then has no hours, no logged time, no Billable and no hourly rate.
+   * True when left out.
+   */
+  billing?: boolean;
+}
+
+/** A word with its first letter a capital: "Company". */
+export function capitalized(word: string): string {
+  return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+/**
+ * One piece of work for a client. subjectKind and subjectId name the record
+ * the task is about, and both are null for a task about its client alone.
+ * rateCents is an hourly rate that overrides the project's and the client's,
+ * or null. completedAt is set exactly while the status is done.
  */
 export interface Task {
   id: string;
@@ -109,6 +158,8 @@ export interface Task {
   updatedAt: Date;
   clientId: string;
   projectId: string | null;
+  subjectKind: string | null;
+  subjectId: string | null;
   title: string;
   notes: string | null;
   status: TaskStatus;
@@ -121,13 +172,16 @@ export interface Task {
 
 /**
  * A task to add, or with an id, the changes to a task. In a change, a field
- * left out keeps its value, and null removes a project, the notes, an
- * assignee, a due day or a rate.
+ * left out keeps its value, and null removes a project, the subject, the
+ * notes, an assignee, a due day or a rate.
  */
 export interface NewTask {
   id?: string;
   clientId: string;
   projectId?: string | null;
+
+  /** The record the task is about. Left out, a new task is about its client alone. */
+  subject?: Subject | null;
   title: string;
   notes?: string | null;
   status?: TaskStatus;
@@ -143,6 +197,47 @@ export interface TaskWithTotals extends Task {
   projectName: string | null;
 }
 
+/**
+ * A task as a record's task list holds it. It has no rate. billable is what
+ * a task added through the list is given.
+ */
+export interface ListedTask {
+  id: string;
+  createdAt: Date;
+  clientId: string;
+  subjectKind: string;
+  subjectId: string;
+  title: string;
+  status: TaskStatus;
+  assigneeUserId: string | null;
+  dueOn: string | null;
+  billable: boolean;
+  completedAt: Date | null;
+}
+
+/**
+ * What `<TaskList>` draws, from `loadTaskList`. tasks is the live view of
+ * the open tasks about the record and the ones finished in the last 30
+ * days. clientId is the client a task added through the list is filed
+ * under, and billable is whether its time is billed.
+ */
+export interface TaskListData {
+  subject: Subject;
+  clientId: string;
+  billable: boolean;
+  tasks: LiveView<ListedTask>;
+  users: UserOption[];
+  currentUserId: string | null;
+  canManage: boolean;
+  today: string;
+}
+
+/** The addresses a task list links to. The app's page passes them to the template as `links`. */
+export interface TaskListLinks {
+  /** The page of one task. */
+  task: (id: string) => string;
+}
+
 /** What narrows a list of projects. */
 export interface ProjectFilter {
   clientId?: string;
@@ -152,11 +247,12 @@ export interface ProjectFilter {
 /**
  * What narrows a list of tasks. dueBy keeps the tasks due on or before a
  * day. open true keeps the tasks that are not done, and open false keeps
- * the done ones.
+ * the done ones. subject keeps the tasks about one record.
  */
 export interface TaskFilter {
   clientId?: string;
   projectId?: string;
+  subject?: Subject;
   assigneeUserId?: string;
   status?: TaskStatus;
   dueBy?: string;

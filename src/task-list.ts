@@ -1,0 +1,152 @@
+import { ForbiddenError, LiveTable, Sql, db, sql } from "@elements/app";
+import { checkedId, checkedSubject } from "./checks";
+import { allowed, authorize, currentUser, userOptions } from "./configure";
+import {
+  ListedTask,
+  PageOptions,
+  Subject,
+  TaskListData,
+  TaskStatus,
+  WorkTasksAction,
+  localDay,
+} from "./models";
+import { checkClientOffered } from "./projects";
+import { addTask, findTask, recordTask } from "./tasks";
+
+/* How long a finished task stays on a record's list. */
+const DONE_DAYS = 30;
+
+/* The tasks of a list that pass a where clause: the open ones, and the ones
+   finished in the last DONE_DAYS days. */
+function listedSelect(where: Sql): Sql {
+  return sql`
+    select
+      t.id,
+      t.createdAt,
+      t.clientId,
+      t.subjectKind,
+      t.subjectId,
+      t.title,
+      t.status,
+      t.assigneeUserId,
+      t.dueOn::text as dueOn,
+      t.billable,
+      t.completedAt
+    from workTasks.tasks t
+    where
+      ${where}
+      and (
+        t.status <> ${TaskStatus.Done}::workTasks.taskStatus
+        or t.completedAt >= now() - make_interval(days => ${DONE_DAYS}::int)
+      )
+  `;
+}
+
+/* The where clause of one record's list. */
+function ofSubject(subject: Subject): Sql {
+  return sql`t.subjectKind = ${subject.kind} and t.subjectId = ${subject.id}`;
+}
+
+/* The record a row of a list belongs to. */
+function subjectOf(item: Partial<ListedTask>): Subject {
+  return checkedSubject({ kind: item.subjectKind ?? "", id: item.subjectId ?? "" });
+}
+
+/* One stored row of a record's list. */
+function readListed(id: string): ListedTask {
+  return db.query<ListedTask>(listedSelect(sql`t.id = ${id}`)).firstOrThrow("No task has that id.");
+}
+
+/* Adds the task a list's form sent, filed under the list's client and about
+   the list's record. It keeps the id the browser gave it. */
+function addListed(item: Partial<ListedTask>): ListedTask {
+  authorize(WorkTasksAction.ManageTasks);
+
+  const clientId = checkedId(item.clientId, "A task's client");
+
+  checkClientOffered(clientId);
+
+  return db.tx(() => {
+    const added = addTask(
+      {
+        clientId,
+        subject: subjectOf(item),
+        title: item.title ?? "",
+        assigneeUserId: item.assigneeUserId ?? null,
+        dueOn: item.dueOn ?? null,
+        billable: item.billable === true,
+      },
+      checkedId(item.id, "A task"),
+    );
+
+    return readListed(added.id);
+  });
+}
+
+/* Saves what a list changes of a task: its title, status, assignee and due
+   day. The client and the record stay as stored. */
+function changeListed(item: ListedTask): ListedTask {
+  authorize(WorkTasksAction.ManageTasks);
+
+  const stored = findTask(item.id);
+
+  return db.tx(() => {
+    recordTask({
+      id: stored.id,
+      clientId: stored.clientId,
+      title: item.title,
+      status: item.status,
+      assigneeUserId: item.assigneeUserId,
+      dueOn: item.dueOn,
+    });
+
+    return readListed(stored.id);
+  });
+}
+
+/**
+ * The live rows of every record's task list. A view of it is the tasks
+ * about one record, and `loadTaskList` opens one. A write through a view
+ * needs the ManageTasks action, and a write from anywhere else reaches the
+ * open views through the trigger of the migration. No task is deleted.
+ */
+export const listedTasks: LiveTable<ListedTask> = new LiveTable<ListedTask>({
+  table: "workTasks.tasks",
+  channel: "workTasks.tasks",
+  fields: ["subjectKind", "subjectId"],
+  select: (partition) => listedSelect(ofSubject(subjectOf(partition as Partial<ListedTask>))),
+  insert: (item) => addListed(item),
+  update: (item) => changeListed(item),
+
+  delete: () => {
+    throw new ForbiddenError();
+  },
+});
+
+/**
+ * What `<TaskList>` draws for one record: a live view of the open tasks
+ * about it and the ones finished lately, the people a task can be assigned
+ * to, and whether the current person may add and complete tasks. An app's
+ * page calls it in its route and passes the result to the template.
+ * clientId is the client a task added through the list is filed under.
+ * With `billing: false` in options an added task is not billable. It needs
+ * the Read action.
+ *
+ * @server
+ */
+export function loadTaskList(subject: Subject, clientId: string, options: PageOptions = {}): TaskListData {
+  authorize(WorkTasksAction.Read);
+
+  const ref = checkedSubject(subject);
+
+  return {
+    subject: ref,
+    clientId: checkedId(clientId, "A task's client"),
+    billable: options.billing !== false,
+    tasks: listedTasks.view({ subjectKind: ref.kind, subjectId: ref.id }),
+    users: userOptions(),
+    currentUserId: currentUser(),
+    canManage: allowed(WorkTasksAction.ManageTasks),
+    today: localDay(new Date()),
+  };
+}

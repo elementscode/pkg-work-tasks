@@ -2,12 +2,15 @@ import { Request, Response } from "@elements/app";
 import { isId } from "../../checks";
 import { authorize, currentUser } from "../../configure";
 import {
+  CLIENT_WORDS,
   ClientOption,
+  PageOptions,
   ProjectOption,
   TaskFilter,
   TaskWithTotals,
   UserOption,
   WorkTasksAction,
+  Words,
   lastPage,
   localDay,
   pageNumber,
@@ -49,6 +52,12 @@ export interface TasksFilter {
 export interface TasksData {
   title: string;
   today: string;
+
+  /** The nouns the page uses, from the app's page or CLIENT_WORDS. */
+  words: Words;
+
+  /** False when the app's page turned billing off: the page has no hours. */
+  billing: boolean;
   view: TasksView;
   clients: ClientOption[];
   users: UserOption[];
@@ -70,7 +79,10 @@ export interface TasksData {
   total: number;
   canManage: boolean;
 
-  /** The current user's id, or null. With one, the assignee filter offers "Me". */
+  /**
+   * The current user's id, or null. With one, the assignee filter offers
+   * "Me" and leaves the person out of the names under it.
+   */
   currentUserId: string | null;
 }
 
@@ -104,11 +116,12 @@ function idOrNone(value: unknown): string {
  * ids, and `assignee` is a person's id or `me` for the current user.
  * `view=list` shows every task in a table, one page at a time, and `page`
  * is the page of that table. It has a route's signature, so an app's route
- * passes its own req and res.
+ * passes its own req and res, and options for the page's words and for no
+ * billing.
  *
  * @server
  */
-export default function load(req: Request, res: Response): TasksData {
+export default function load(req: Request, res: Response, options: PageOptions = {}): TasksData {
   authorize(WorkTasksAction.Read);
 
   const context = pageContext();
@@ -121,6 +134,11 @@ export default function load(req: Request, res: Response): TasksData {
     project: idOrNone(query.project),
     assignee: query.assignee === "me" ? "me" : idOrNone(query.assignee),
   };
+
+  // The person's own id is the filter "Me", which the select offers once.
+  if (me !== null && filter.assignee === me) {
+    filter.assignee = "me";
+  }
 
   const narrowed: TaskFilter = {
     clientId: filter.client || undefined,
@@ -157,6 +175,8 @@ export default function load(req: Request, res: Response): TasksData {
   return {
     title: "Tasks",
     today: localDay(new Date()),
+    words: options.words ?? CLIENT_WORDS,
+    billing: options.billing !== false,
     view,
     clients: context.clients,
     users: context.users,

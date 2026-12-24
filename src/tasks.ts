@@ -1,10 +1,11 @@
 import { NotFoundError, Sql, ValidationError, db, sql } from "@elements/app";
-import { checkedDay, checkedId, checkedRate, isId, optionalDay, typed } from "./checks";
+import { checkedDay, checkedId, checkedRate, checkedSubject, isId, optionalDay, typed } from "./checks";
 import { taskColumns } from "./columns";
 import { allowed, authorize, clientOptions } from "./configure";
 import {
   NewTask,
   Paged,
+  Subject,
   TASK_STATUSES,
   Task,
   TaskFilter,
@@ -51,6 +52,12 @@ function taskFilter(filter: TaskFilter): Sql {
 
   if (filter.projectId !== undefined) {
     filters.push(sql`t.projectId = ${checkedId(filter.projectId, "A project")}`);
+  }
+
+  if (filter.subject !== undefined) {
+    const subject = checkedSubject(filter.subject);
+
+    filters.push(sql`t.subjectKind = ${subject.kind} and t.subjectId = ${subject.id}`);
   }
 
   if (filter.assigneeUserId !== undefined) {
@@ -158,6 +165,13 @@ function checkedTask(input: NewTask, stored: Task | null): Omit<Task, "id" | "cr
   const assigneeUserId = input.assigneeUserId === undefined ? stored?.assigneeUserId ?? null : input.assigneeUserId;
   const dueOn = input.dueOn === undefined ? stored?.dueOn ?? null : input.dueOn;
   const rateCents = input.rateCents === undefined ? stored?.rateCents ?? null : input.rateCents;
+  let subject: Subject | null = stored?.subjectKind && stored.subjectId
+    ? { kind: stored.subjectKind, id: stored.subjectId }
+    : null;
+
+  if (input.subject !== undefined) {
+    subject = input.subject === null ? null : checkedSubject(input.subject);
+  }
 
   if (title === "") {
     throw new ValidationError("A task needs a title.");
@@ -170,6 +184,8 @@ function checkedTask(input: NewTask, stored: Task | null): Omit<Task, "id" | "cr
   return {
     clientId: checkedId(input.clientId, "A task's client"),
     projectId: projectId === null || projectId === "" ? null : checkedId(projectId, "A task's project"),
+    subjectKind: subject === null ? null : subject.kind,
+    subjectId: subject === null ? null : subject.id,
     title,
     notes: input.notes === undefined ? stored?.notes ?? null : typed(input.notes),
     status,
@@ -230,36 +246,7 @@ function checkNoBilledTime(taskId: string): void {
 export function recordTask(input: NewTask): Task {
   return db.tx(() => {
     if (input.id === undefined) {
-      const added = checkedTask(input, null);
-
-      checkProjectOfClient(added.projectId, added.clientId);
-
-      return db.query<Task>`
-        insert into workTasks.tasks as t (
-          clientId,
-          projectId,
-          title,
-          notes,
-          status,
-          assigneeUserId,
-          dueOn,
-          billable,
-          rateCents,
-          completedAt
-        ) values (
-          ${added.clientId},
-          ${added.projectId}::uuid,
-          ${added.title},
-          ${added.notes}::text,
-          ${added.status}::workTasks.taskStatus,
-          ${added.assigneeUserId}::uuid,
-          ${added.dueOn}::date,
-          ${added.billable},
-          ${added.rateCents}::bigint,
-          case when ${added.status === TaskStatus.Done}::boolean then now() end
-        )
-        returning ${taskColumns()}
-      `.firstOrThrow();
+      return addTask(input, null);
     }
 
     const stored = findTask(input.id);
@@ -277,6 +264,8 @@ export function recordTask(input: NewTask): Task {
       set
         clientId = ${changed.clientId},
         projectId = ${changed.projectId}::uuid,
+        subjectKind = ${changed.subjectKind}::text,
+        subjectId = ${changed.subjectId}::uuid,
         title = ${changed.title},
         notes = ${changed.notes}::text,
         status = ${changed.status}::workTasks.taskStatus,
@@ -289,6 +278,51 @@ export function recordTask(input: NewTask): Task {
       returning ${taskColumns()}
     `.firstOrThrow();
   });
+}
+
+/**
+ * Adds a task with no access check. id is the id a browser gave the row it
+ * already shows, and null lets the database give one.
+ *
+ * @server
+ */
+export function addTask(input: NewTask, id: string | null): Task {
+  const added = checkedTask(input, null);
+
+  checkProjectOfClient(added.projectId, added.clientId);
+
+  return db.query<Task>`
+    insert into workTasks.tasks as t (
+      id,
+      clientId,
+      projectId,
+      subjectKind,
+      subjectId,
+      title,
+      notes,
+      status,
+      assigneeUserId,
+      dueOn,
+      billable,
+      rateCents,
+      completedAt
+    ) values (
+      coalesce(${id}::uuid, uuidGenerateV7()),
+      ${added.clientId},
+      ${added.projectId}::uuid,
+      ${added.subjectKind}::text,
+      ${added.subjectId}::uuid,
+      ${added.title},
+      ${added.notes}::text,
+      ${added.status}::workTasks.taskStatus,
+      ${added.assigneeUserId}::uuid,
+      ${added.dueOn}::date,
+      ${added.billable},
+      ${added.rateCents}::bigint,
+      case when ${added.status === TaskStatus.Done}::boolean then now() end
+    )
+    returning ${taskColumns()}
+  `.firstOrThrow();
 }
 
 /**
