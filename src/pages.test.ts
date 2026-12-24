@@ -63,6 +63,13 @@ function linksComeFromLinks(page: string): void {
   }
 }
 
+/* The select of the assignee filter, with its options. */
+function assigneeSelect(page: string): string {
+  const from = page.indexOf("Every assignee");
+
+  return page.slice(page.lastIndexOf("<select", from), page.indexOf("</select>", from));
+}
+
 /* A project with a budget, three tasks and time this week, some billed. */
 function work() {
   const website = recordProject({ clientId: HARBOR.id, name: "Website", budgetCents: 6000000, rateCents: 20000 });
@@ -487,6 +494,91 @@ test("pages", () => {
 
     equal(data.rows, []);
     assert(new Unbilled({ data, links: LINKS }).toHtml().includes("Nothing is waiting to be billed."), "the empty state");
+  });
+
+  test("with no options the task pages use the words and the billing of a service business", () => {
+    setUp();
+
+    const made = work();
+    const tasks = tasksLoad(request({}, { view: "list" }), RESPONSE);
+    const task = taskLoad(request({ id: made.home.id }), RESPONSE);
+
+    equal([tasks.words.client, tasks.words.area, tasks.billing], ["client", "Work", true]);
+    equal([task.words.client, task.billing], ["client", true]);
+
+    const board = new Tasks({ data: tasksLoad(request(), RESPONSE), links: LINKS }).toHtml();
+    const list = new Tasks({ data: tasks, links: LINKS }).toHtml();
+    const page = new Task({ data: task, links: LINKS }).toHtml();
+
+    assert(board.includes("Every client") && board.includes("Choose a client"), "the board says client");
+    assert(board.includes("Every project") && board.includes("No project"), "the board offers projects");
+    assert(list.includes(">Client<") && list.includes(">Project<") && list.includes(">Hours<"), "the list's columns");
+    assert(page.includes("Billable") && page.includes("Project") && page.includes("Log time"), "the task page");
+  });
+
+  test("with billing off and other words the task pages have no hours, Billable, Project or Client", () => {
+    setUp();
+
+    const call = recordTask({ clientId: HARBOR.id, title: "Call back", assigneeUserId: ADA.id });
+    const shown = { words: { area: "Sales", client: "company", clients: "companies" }, billing: false };
+
+    recordTime({ taskId: call.id, userId: ADA.id, workedOn: MONDAY, minutes: 90 });
+
+    const boardData = tasksLoad(request(), RESPONSE, shown);
+    const listData = tasksLoad(request({}, { view: "list" }), RESPONSE, shown);
+    const taskData = taskLoad(request({ id: call.id }), RESPONSE, shown);
+
+    equal([boardData.words.client, boardData.billing], ["company", false]);
+    equal([taskData.billing, taskData.canBill, taskData.canLogTime], [false, false, false]);
+    equal([taskData.entries, taskData.entryTotal, taskData.task.rateCents], [[], 0, null]);
+
+    const pages = [
+      new Tasks({ data: boardData, links: LINKS }).toHtml(),
+      new Tasks({ data: listData, links: LINKS }).toHtml(),
+      new Task({ data: taskData, links: LINKS }).toHtml(),
+    ];
+
+    for (const page of pages) {
+      assert(page.includes("Call back"), "the task is on the page");
+
+      for (const word of ["Client", " client", "Project", " project", "Billable", "Hours", "1.5 h", "Hourly", "Log time", "Time ·"]) {
+        assert(!page.includes(word), `${word} is not on the page`);
+      }
+    }
+
+    assert(pages[0].includes("Every company") && pages[0].includes("Choose a company"), "the board says company");
+    assert(pages[0].includes(">Sales<"), "the label over the title is the app's");
+    assert(pages[1].includes(">Company<"), "the list's column is Company");
+  });
+
+  test("a project shows its controls again in an app with billing off that has one", () => {
+    setUp();
+    work();
+
+    const page = new Tasks({ data: tasksLoad(request(), RESPONSE, { billing: false }), links: LINKS }).toHtml();
+
+    assert(page.includes("Every project"), "the project filter is offered when a project exists");
+    assert(!page.includes(" h<"), "and no card has hours");
+  });
+
+  test("the assignee filter offers Me and leaves the reader out of the names", () => {
+    setUp();
+    work();
+
+    const data = tasksLoad(request({}, { assignee: ADA.id }), RESPONSE);
+    const page = new Tasks({ data, links: LINKS }).toHtml();
+    const filter = assigneeSelect(page);
+
+    equal(data.filter.assignee, "me");
+    assert(filter.includes(">Me<") && filter.includes("Ben Ortiz"), "Me and the other people are offered");
+    assert(!filter.includes("Ada Park"), "the reader's name is not offered a second time");
+
+    setUp({ currentUserId: () => null });
+
+    const signedOut = new Tasks({ data: tasksLoad(request(), RESPONSE), links: LINKS }).toHtml();
+    const names = assigneeSelect(signedOut);
+
+    assert(!names.includes(">Me<") && names.includes("Ada Park"), "with nobody signed in every name is offered");
   });
 
   test("with no clients hook the pages show the start of a client's id", () => {
