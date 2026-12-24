@@ -56,9 +56,9 @@
     gap: var(--space-3);
     min-width: 0;
     padding: var(--space-3);
-    border: 1px solid var(--rule-soft);
-    border-radius: var(--radius-lg);
-    background: var(--bg-soft);
+    border: var(--surface-border-width) solid var(--surface-border);
+    border-radius: var(--radius-surface);
+    background: var(--surface-bg);
   }
 
   .work-tasks-board-head {

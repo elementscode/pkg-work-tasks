@@ -1,14 +1,6 @@
 @layer reset, tokens, base, components, templates, utilities, overrides;
 
 @layer templates {
-  /* The line a refused write is explained on. It keeps its height while empty. */
-  .work-tasks-projects-error {
-    min-height: calc(var(--text-sm) * var(--leading-body));
-    margin: var(--space-2) 0 0;
-    color: var(--danger-ink);
-    font-size: var(--text-sm);
-  }
-
   .work-tasks-projects-number {
     font-variant-numeric: tabular-nums lining-nums;
   }

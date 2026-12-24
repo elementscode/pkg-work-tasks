@@ -194,8 +194,8 @@ function onAdd(data: ProjectsData, form: ProjectForm): void {
                 />
               </Field>
 
-              <Field label="Name">
-                <Input name="name" value={form.name} placeholder="Website rebuild" required />
+              <Field label="Name" error={form.error}>
+                <Input name="name" value={form.name} required />
               </Field>
             </FormRow>
 
@@ -211,8 +211,6 @@ function onAdd(data: ProjectsData, form: ProjectForm): void {
 
             <Button slot="footer" type="submit" variant="primary" loading={form.saving}>Add project</Button>
           </FormSection>
-
-          <p class="work-tasks-projects-error" role="alert">{form.error}</p>
         </form>
       </CardContent>
     </Card>
@@ -257,7 +255,7 @@ function onAdd(data: ProjectsData, form: ProjectForm): void {
         >
           Clear filters
         </ButtonLink>
-        <Button slot="actions" type="submit" variant="primary">Filter</Button>
+        <Button slot="actions" type="submit" variant="outline">Filter</Button>
       </ToolbarForm>
 
       <Table label="Projects">

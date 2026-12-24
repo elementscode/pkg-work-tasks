@@ -47,7 +47,7 @@ function projectChoices(projects: ProjectOption[], clientId: string): Choice[] {
 }
 
 function assigneeChoices(users: UserOption[], currentUserId: string | null): Choice[] {
-  const first = [{ value: "", label: "Anyone" }];
+  const first = [{ value: "", label: "Every assignee" }];
 
   if (currentUserId !== null) {
     first.push({ value: "me", label: "Me" });
@@ -183,7 +183,7 @@ function summary(data: TasksData): string {
       >
         Clear filters
       </ButtonLink>
-      <Button slot="actions" type="submit" variant="primary">Filter</Button>
+      <Button slot="actions" type="submit" variant="outline">Filter</Button>
     </ToolbarForm>
 
     <TaskBoard
