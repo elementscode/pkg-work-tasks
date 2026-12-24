@@ -1,6 +1,6 @@
 {
   name: "@elements/work-tasks",
-  description: "Tasks, projects and time tracking for a service business: a task board, projects with budgets, a weekly timesheet, and the unbilled time of each client, ready to bill.",
+  description: "Tasks, projects and time tracking for a service business. Plan work on a task board, log hours on a weekly timesheet, and turn unbilled time into invoice lines.",
   keywords: ["to-do", "todo", "project management", "time sheet", "billable hours", "hours worked", "assignments"],
   version: "0.1.0",
 
