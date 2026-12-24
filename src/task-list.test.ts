@@ -30,6 +30,24 @@ function typed(fields: Partial<ListedTask> = {}): Partial<ListedTask> {
   };
 }
 
+/* What a stored task holds that a list can change, and the record it is about, read from the table. */
+function storedTask(id: string): Record<string, unknown> {
+  return db.query<Record<string, unknown>>`
+    select
+      t.title,
+      t.status,
+      t.assigneeUserId,
+      t.dueOn::text as dueOn,
+      t.completedAt,
+      t.clientId,
+      t.subjectKind,
+      t.subjectId,
+      t.updatedAt
+    from workTasks.tasks t
+    where t.id = ${id}
+  `.firstOrThrow();
+}
+
 function titles(subject: { kind: string; id: string }): string[] {
   return loadTaskList(subject, HARBOR.id).tasks.map((task) => task.title).sort();
 }
@@ -219,6 +237,39 @@ test("task list", () => {
     const other = typed({ subjectKind: OTHER_DEAL.kind, subjectId: OTHER_DEAL.id });
 
     assert(throws(() => data.tasks.insert(other)) instanceof Error, "a row that names another record");
+    equal(titles(OTHER_DEAL), ["Elsewhere"]);
+  });
+
+  test("a task about another record cannot be completed, renamed or deleted through a record's list", () => {
+    setUp();
+
+    const elsewhere = recordTask({ clientId: HARBOR.id, title: "Elsewhere", subject: OTHER_DEAL });
+    const row = loadTaskList(OTHER_DEAL, HARBOR.id).tasks.get(elsewhere.id) as ListedTask;
+    const before = storedTask(elsewhere.id);
+    const data = loadTaskList(DEAL, HARBOR.id);
+
+    // The other record's task, sent as a row of this list's record.
+    const forged = { ...row, subjectKind: DEAL.kind, subjectId: DEAL.id };
+
+    assert(throws(() => data.tasks.update({ ...forged, status: TaskStatus.Done })) instanceof NotFoundError, "complete");
+    assert(throws(() => data.tasks.update({ ...forged, title: "Taken over" })) instanceof NotFoundError, "rename");
+    assert(throws(() => data.tasks.update({ ...forged, dueOn: "2026-12-31", assigneeUserId: BEN.id })) instanceof NotFoundError, "due day");
+    assert(throws(() => data.tasks.delete(forged)) instanceof ForbiddenError, "delete");
+    equal(storedTask(elsewhere.id), before);
+    equal([before.title, before.status, before.subjectId], ["Elsewhere", TaskStatus.Todo, OTHER_DEAL.id]);
+    equal(titles(DEAL), []);
+  });
+
+  test("a row added through a list with the id of another record's task writes nothing over that task", () => {
+    setUp();
+
+    const elsewhere = recordTask({ clientId: HARBOR.id, title: "Elsewhere", subject: OTHER_DEAL });
+    const before = storedTask(elsewhere.id);
+    const data = loadTaskList(DEAL, HARBOR.id);
+
+    assert(throws(() => data.tasks.insert(typed({ id: elsewhere.id, title: "Taken over" }))) instanceof Error, "add");
+    equal(storedTask(elsewhere.id), before);
+    equal(titles(DEAL), []);
     equal(titles(OTHER_DEAL), ["Elsewhere"]);
   });
 
