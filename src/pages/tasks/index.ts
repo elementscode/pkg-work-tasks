@@ -82,11 +82,17 @@ export interface TasksLinks {
   /** The page of one task. */
   task: (id: string) => string;
 
-  /** The page of one project. */
-  project: (id: string) => string;
+  /**
+   * The page of one project. null when the app has no project page, and a
+   * project's name is then text with no link.
+   */
+  project: ((id: string) => string) | null;
 
-  /** The app's page of one client. */
-  client: (id: string) => string;
+  /**
+   * The app's page of one client. null when the app has no client page, and
+   * a client's name is then text with no link.
+   */
+  client: ((id: string) => string) | null;
 }
 
 function idOrNone(value: unknown): string {

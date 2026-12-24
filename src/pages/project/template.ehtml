@@ -135,7 +135,8 @@ function taskSummary(project: ProjectWithTotals): string {
       </Badge>
 
       <p slot="description">
-        <a href={links.client(data.project.clientId)}>{clientName(data.clients, data.project.clientId)}</a>
+        <a e:if={links.client !== null} href={links.client(data.project.clientId)}>{clientName(data.clients, data.project.clientId)}</a>
+        <span e:else>{clientName(data.clients, data.project.clientId)}</span>
         <span e:if={days(data.project) !== ""}> · {days(data.project)}</span>
       </p>
 

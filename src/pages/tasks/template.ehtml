@@ -227,12 +227,14 @@ function summary(data: TasksData): string {
                 <a class="link-action" href={links.task(task.id)}>{task.title}</a>
               </TableCell>
               <TableCell wrap>
-                <a href={links.client(task.clientId)}>{clientName(data.clients, task.clientId)}</a>
+                <a e:if={links.client !== null} href={links.client(task.clientId)}>{clientName(data.clients, task.clientId)}</a>
+                <span e:else>{clientName(data.clients, task.clientId)}</span>
               </TableCell>
               <TableCell wrap>
-                <a e:if={task.projectId !== null} href={links.project(task.projectId ?? "")}>
+                <a e:if={task.projectId !== null && links.project !== null} href={links.project(task.projectId ?? "")}>
                   {task.projectName}
                 </a>
+                <span e:if={task.projectId !== null && links.project === null}>{task.projectName}</span>
               </TableCell>
               <TableCell>{task.assigneeUserId === null ? "" : userName(data.users, task.assigneeUserId)}</TableCell>
               <TableCell class={isPastDue(task, data.today) ? "work-tasks-tasks-late" : ""}>

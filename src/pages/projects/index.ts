@@ -62,8 +62,11 @@ export interface ProjectsLinks {
   /** The page of one project. */
   project: (id: string) => string;
 
-  /** The app's page of one client. */
-  client: (id: string) => string;
+  /**
+   * The app's page of one client. null when the app has no client page, and
+   * a client's name is then text with no link.
+   */
+  client: ((id: string) => string) | null;
 }
 
 /**

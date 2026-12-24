@@ -278,7 +278,8 @@ function onAdd(data: ProjectsData, form: ProjectForm): void {
                 <a class="link-action" href={links.project(project.id)}>{project.name}</a>
               </TableCell>
               <TableCell>
-                <a href={links.client(project.clientId)}>{clientName(data.clients, project.clientId)}</a>
+                <a e:if={links.client !== null} href={links.client(project.clientId)}>{clientName(data.clients, project.clientId)}</a>
+                <span e:else>{clientName(data.clients, project.clientId)}</span>
               </TableCell>
               <TableCell>
                 <Badge variant={projectStatusVariant(project.status)}>{projectStatusName(project.status)}</Badge>

@@ -240,10 +240,12 @@ function timeTitle(task: TaskWithTotals): string {
       <Badge slot="badge" variant={taskStatusVariant(data.task.status)}>{taskStatusName(data.task.status)}</Badge>
 
       <p slot="description">
-        <a href={links.client(data.task.clientId)}>{clientName(data.clients, data.task.clientId)}</a>
+        <a e:if={links.client !== null} href={links.client(data.task.clientId)}>{clientName(data.clients, data.task.clientId)}</a>
+        <span e:else>{clientName(data.clients, data.task.clientId)}</span>
         <span e:if={data.task.projectId !== null}>
           ·
-          <a href={links.project(data.task.projectId ?? "")}>{data.task.projectName}</a>
+          <a e:if={links.project !== null} href={links.project(data.task.projectId ?? "")}>{data.task.projectName}</a>
+          <span e:else>{data.task.projectName}</span>
         </span>
       </p>
     </PageHeader>

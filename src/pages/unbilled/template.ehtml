@@ -85,8 +85,10 @@ function toggleLabel(data: UnbilledData, row: UnbilledRow): string {
 }
 
 /* Creates the invoice and goes to its page, at the address the app's links
-   give for the invoice's id. The button shows its loading state while the
-   invoice is created, and no longer when the browser leaves. */
+   give for the invoice's id. In an app with no invoice page the browser
+   stays on this page and reads it again, without the time the invoice
+   billed. The button shows its loading state while the invoice is created,
+   and no longer when the browser leaves. */
 function onCreateInvoice(row: UnbilledRow, state: InvoiceState, links: UnbilledLinks): void {
   state.clientId = row.clientId;
   state.error = "";
@@ -95,6 +97,13 @@ function onCreateInvoice(row: UnbilledRow, state: InvoiceState, links: UnbilledL
     const invoiceId = createInvoiceFor(row.clientId);
 
     state.clientId = "";
+
+    if (links.invoice === null) {
+      location.reload();
+
+      return;
+    }
+
     redirect(links.invoice(invoiceId));
   } catch (err) {
     state.error = (err as Error).message;
@@ -145,7 +154,8 @@ function onCreateInvoice(row: UnbilledRow, state: InvoiceState, links: UnbilledL
               </div>
 
               <div class="work-tasks-unbilled-name">
-                <a href={links.client(row.clientId)}>{clientName(data.clients, row.clientId)}</a>
+                <a e:if={links.client !== null} href={links.client(row.clientId)}>{clientName(data.clients, row.clientId)}</a>
+                <span e:else>{clientName(data.clients, row.clientId)}</span>
                 <span class="work-tasks-unbilled-quiet">{entryCount(row)}</span>
               </div>
 
@@ -192,10 +202,11 @@ function onCreateInvoice(row: UnbilledRow, state: InvoiceState, links: UnbilledL
                           <a class="link-action" href={links.task(line.taskId)}>{line.taskTitle}</a>
                         </TableCell>
                         <TableCell>
-                          <a e:if={line.projectId !== null} href={links.project(line.projectId ?? "")}>
+                          <a e:if={line.projectId !== null && links.project !== null} href={links.project(line.projectId ?? "")}>
                             {line.projectName}
                           </a>
-                          <span e:else class="work-tasks-unbilled-quiet">No project</span>
+                          <span e:if={line.projectId !== null && links.project === null}>{line.projectName}</span>
+                          <span e:if={line.projectId === null} class="work-tasks-unbilled-quiet">No project</span>
                         </TableCell>
                         <TableCell>{lineDays(line)}</TableCell>
                         <TableCell align="end" class="work-tasks-unbilled-number">{formatHours(line.minutes)}</TableCell>

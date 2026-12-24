@@ -70,8 +70,11 @@ export interface ProjectLinks {
   /** The page of one task. */
   task: (id: string) => string;
 
-  /** The app's page of one client. */
-  client: (id: string) => string;
+  /**
+   * The app's page of one client. null when the app has no client page, and
+   * the client's name is then text with no link.
+   */
+  client: ((id: string) => string) | null;
 }
 
 /**
