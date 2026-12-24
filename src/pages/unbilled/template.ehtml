@@ -170,7 +170,7 @@ function onCreateInvoice(row: UnbilledRow, state: InvoiceState, links: UnbilledL
 
               <div e:if={data.canCreateInvoice} class="work-tasks-unbilled-action">
                 <Button
-                  variant="primary"
+                  variant="outline"
                   size="sm"
                   loading={state.clientId === row.clientId}
                   disabled={state.clientId !== "" && state.clientId !== row.clientId}
