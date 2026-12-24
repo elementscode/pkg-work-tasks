@@ -9,9 +9,23 @@
     align-items: start;
   }
 
-  /* With no time beside them the details are a column a form reads well in. */
+  /* With no time beside them the page is one column a form reads well in,
+     in the middle of the page, with the header over it. */
+  .work-tasks-task.is-alone {
+    width: 100%;
+    max-width: 40rem;
+    margin-inline: auto;
+  }
+
   .work-tasks-task-panels.is-alone {
-    grid-template-columns: minmax(0, 40rem);
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The fields are as wide as their card. The class is written twice so
+     this rule holds whichever of the two stylesheets the browser reads
+     last. */
+  .work-tasks-task-panels.work-tasks-task-panels :is(.form-section, .form-footer) {
+    --form-section-fields: 100%;
   }
 
   /* What the last save or the last logged time said. The line keeps its

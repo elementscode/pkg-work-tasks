@@ -235,7 +235,7 @@ function timeTitle(task: TaskWithTotals): string {
     saving: false,
   },
 )>
-  <div class="work-tasks-task stack is-lg" oninsert={() => reloadWhenStale()}>
+  <div class={["work-tasks-task stack is-lg", !data.billing && "is-alone"]} oninsert={() => reloadWhenStale()}>
     <PageHeader title={data.task.title} backHref={links.tasks} backText="Tasks">
       <Badge slot="badge" variant={taskStatusVariant(data.task.status)}>{taskStatusName(data.task.status)}</Badge>
 
