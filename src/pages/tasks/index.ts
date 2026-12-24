@@ -5,6 +5,7 @@ import {
   CLIENT_WORDS,
   ClientOption,
   PageOptions,
+  PageScope,
   ProjectOption,
   TaskFilter,
   TaskWithTotals,
@@ -15,7 +16,7 @@ import {
   localDay,
   pageNumber,
 } from "../../models";
-import { pageContext } from "../../page-data";
+import { clientsInScope, pageContext, scopeFilter, scopeOf } from "../../page-data";
 import { listProjectOptions } from "../../projects";
 import { listBoardTasks, listTasksPage } from "../../tasks";
 import { taskWithoutMoney } from "../../viewer";
@@ -114,10 +115,7 @@ export interface TasksLinks {
  * `about.assigneeUserId` and `about.clientId`. An app passes them for a
  * person who may see only their own tasks or only one client's.
  */
-export interface TasksPageOptions extends PageOptions {
-  onlyAssignee?: string;
-  onlyClient?: string;
-}
+export interface TasksPageOptions extends PageOptions, PageScope {}
 
 function idOrNone(value: unknown): string {
   return isId(value) ? value : "";
@@ -134,9 +132,9 @@ function idOrNone(value: unknown): string {
  * @server
  */
 export default function load(req: Request, res: Response, options: TasksPageOptions = {}): TasksData {
-  const onlyAssignee = isId(options.onlyAssignee) ? options.onlyAssignee : null;
-  const onlyClient = isId(options.onlyClient) ? options.onlyClient : null;
-  const about = { assigneeUserId: onlyAssignee, clientId: onlyClient };
+  const about = scopeOf(options);
+  const onlyAssignee = about.assigneeUserId;
+  const onlyClient = about.clientId;
 
   authorize(WorkTasksAction.Read, about);
 
@@ -195,9 +193,9 @@ export default function load(req: Request, res: Response, options: TasksPageOpti
     words: options.words ?? CLIENT_WORDS,
     billing: options.billing !== false,
     view,
-    clients: context.clients,
+    clients: clientsInScope(context.clients, about),
     users: context.users,
-    projects: listProjectOptions(),
+    projects: listProjectOptions(scopeFilter(about)),
     tasks: context.canBill ? tasks : tasks.map(taskWithoutMoney),
     filter,
     doneShown: DONE_SHOWN,

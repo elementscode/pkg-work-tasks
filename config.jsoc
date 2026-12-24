@@ -16,6 +16,10 @@
   resolve: {
     imports: {
       "#config": "./config.jsoc",
+      "#fs": {
+        browser: "./src/empty.browser.ts",
+        default: "fs",
+      },
     },
 
     exports: {

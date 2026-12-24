@@ -1,4 +1,4 @@
-import { NotFoundError, test, assert, equal, throws } from "@elements/app";
+import { ForbiddenError, NotFoundError, test, assert, equal, throws } from "@elements/app";
 import { ProjectStatus, TaskStatus, WorkTasksAction, addDays, localDay, weekStart } from "./models";
 import projectLoad from "./pages/project";
 import { Project } from "./pages/project/template";
@@ -128,7 +128,7 @@ test("pages", () => {
 
     setUp({ currentUserId: () => null });
 
-    equal(ids({ assignee: "me" }), []);
+    assert(throws(() => ids({ assignee: "me" })) instanceof ForbiddenError, "nobody signed in reads no tasks");
   });
 
   test("the Done column holds the 20 tasks finished last", () => {
@@ -237,7 +237,7 @@ test("pages", () => {
     equal(data.canLogTime, true);
     equal(data.task.rateCents, null);
     equal(data.entries.map((entry) => [entry.rateCents, entry.amountCents]), [[0, 0], [0, 0]]);
-    equal(data.clients.map((client) => client.defaultRateCents), [0, 0]);
+    equal(data.clients.map((client) => [client.id, client.defaultRateCents]), [[made.home.clientId, 0]], "the task's own client alone");
 
     const page = new Task({ data, links: LINKS }).toHtml();
 
@@ -437,15 +437,11 @@ test("pages", () => {
     equal(timeLoad(request({}, { week: "2026-01-02" }), RESPONSE).entries.map((entry) => entry.id), [made.bens.id]);
   });
 
-  test("with nobody signed in, the time page says so", () => {
+  test("with nobody signed in, the time page is refused", () => {
     setUp({ currentUserId: undefined });
     work();
 
-    const data = timeLoad(request(), RESPONSE);
-
-    equal(data.userId, null);
-    equal(data.entries, []);
-    assert(new Time({ data, links: LINKS }).toHtml().includes("Nobody is signed in."), "the page says nobody is signed in");
+    assert(throws(() => timeLoad(request(), RESPONSE)) instanceof ForbiddenError);
   });
 
   test("the unbilled page lists each client's unbilled time with its lines, and its links come from links", () => {
@@ -573,12 +569,6 @@ test("pages", () => {
     assert(filter.includes(">Me<") && filter.includes("Ben Ortiz"), "Me and the other people are offered");
     assert(!filter.includes("Ada Park"), "the reader's name is not offered a second time");
 
-    setUp({ currentUserId: () => null });
-
-    const signedOut = new Tasks({ data: tasksLoad(request(), RESPONSE), links: LINKS }).toHtml();
-    const names = assigneeSelect(signedOut);
-
-    assert(!names.includes(">Me<") && names.includes("Ada Park"), "with nobody signed in every name is offered");
   });
 
   test("with no clients hook the pages show the start of a client's id", () => {

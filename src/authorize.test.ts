@@ -1,4 +1,5 @@
 import { ForbiddenError, NotFoundError, test, assert, equal, throws, db, uuidv7 } from "@elements/app";
+import { readFileSync, readdirSync } from "#fs";
 import { allowed, configure } from "./configure";
 import { ListedTask, TaskStatus, UnbilledLine, WorkTasksAction, WorkTasksRequest } from "./models";
 import { loadTaskList } from "./task-list";
@@ -155,7 +156,113 @@ async function refusesOnly(refused: WorkTasksAction): Promise<void> {
   }
 }
 
+/* The names of the `@rpc` functions in the package's source and of its page
+   folders, read from the files, so a function added later and left out of
+   guarded() fails the test that compares the two. */
+function browserReachable(): string[] {
+  const src = `${process.cwd()}/src`;
+  const names: string[] = [];
+
+  for (const file of readdirSync(src)) {
+    if (!file.endsWith(".ts") || file.endsWith(".test.ts")) {
+      continue;
+    }
+
+    const text = readFileSync(`${src}/${file}`, "utf8");
+
+    for (const found of text.matchAll(/@rpc\b[^/]*\*\/\s*export (?:async )?function (\w+)/g)) {
+      names.push(found[1]);
+    }
+  }
+
+  for (const folder of readdirSync(`${src}/pages`)) {
+    names.push(`${folder} load`);
+  }
+
+  return names.sort();
+}
+
 test("authorize", () => {
+  test("guarded() names every @rpc function and every page of the package", () => {
+    setUp();
+
+    const named = new Set<string>();
+
+    for (const calls of Object.values(guarded(rows()))) {
+      for (const name of Object.keys(calls)) {
+        named.add(name.endsWith(" load") ? name : name.split(" ")[0]);
+      }
+    }
+
+    equal([...named].sort(), browserReachable());
+  });
+
+  test("signed out, every function refuses before the hook is asked and writes nothing", () => {
+    setUp({ createInvoice });
+
+    const made = rows();
+    const listed = recordTask({ clientId: HARBOR.id, title: "Listed", subject: DEAL_A });
+    const list = loadTaskList(DEAL_A, HARBOR.id).tasks;
+    const row = list.get(listed.id) as ListedTask;
+    const before = counts();
+    let asked = 0;
+
+    configure({}, {
+      currentUserId: () => null,
+      createInvoice,
+      clients: () => [HARBOR, NORTHWIND],
+
+      authorize: () => {
+        asked += 1;
+
+        return true;
+      },
+    });
+
+    const calls: Calls = {
+      loadTaskList: () => loadTaskList(DEAL_A, HARBOR.id),
+      "a list's insert": () => list.insert({ id: uuidv7(), title: "Added", status: TaskStatus.Todo, assigneeUserId: null, dueOn: null, billable: true }),
+      "a list's update": () => list.update({ ...row, status: TaskStatus.Done }),
+      "a list's delete": () => list.delete(row),
+      "a limited tasks load": () => tasksLoad(request(), RESPONSE, { onlyAssignee: BEN.id, onlyClient: HARBOR.id }),
+      "logTime that names a person": () => logTime({ taskId: made.home.id, userId: BEN.id, workedOn: "2026-12-22", minutes: 30 }),
+
+      // An id no row has is refused like one a row has, so nobody learns which ids exist.
+      "task load of no task": () => taskLoad(request({ id: uuidv7() }), RESPONSE),
+      "project load of no project": () => projectLoad(request({ id: uuidv7() }), RESPONSE),
+      "saveTask of no task": () => saveTask({ id: uuidv7(), clientId: HARBOR.id, title: "x" }),
+      "setTaskStatus of no task": () => setTaskStatus(uuidv7(), TaskStatus.Done),
+      "saveProject of no project": () => saveProject({ id: uuidv7(), clientId: HARBOR.id, name: "x" }),
+      "updateTimeEntry of no entry": () => updateTimeEntry(uuidv7(), { minutes: 5 }),
+      "deleteTimeEntry of no entry": () => deleteTimeEntry(uuidv7()),
+    };
+
+    for (const group of Object.values(guarded(made))) {
+      Object.assign(calls, group);
+    }
+
+    for (const [name, call] of Object.entries(calls)) {
+      const err = throws(call);
+
+      assert(err instanceof ForbiddenError, `${name} threw ${err}`);
+      equal(err.message, new ForbiddenError().message, name);
+    }
+
+    equal(allowed(WorkTasksAction.Read), false);
+    equal(asked, 0, "the hook is not asked about nobody");
+    equal(counts(), before, "nothing was written");
+
+    const answers: unknown[] = [undefined, "", 0, false];
+
+    for (const answer of answers) {
+      configure({}, { currentUserId: (() => answer) as never, authorize: () => true });
+      assert(throws(() => tasksLoad(request(), RESPONSE)) instanceof ForbiddenError, `${String(answer)} is nobody`);
+    }
+
+    configure({}, { authorize: () => true });
+    assert(throws(() => tasksLoad(request(), RESPONSE)) instanceof ForbiddenError, "no currentUserId hook is nobody");
+  });
+
   test("a hook that refuses Read refuses the five work pages and nothing else", async () => {
     await refusesOnly(WorkTasksAction.Read);
   });
@@ -467,6 +574,97 @@ test("authorize", () => {
     equal(titles({ assignee: ADA.id }, { onlyAssignee: BEN.id }), ["Ben's", "Ben's, at Northwind"]);
     equal(titles({ client: HARBOR.id }, { onlyAssignee: BEN.id, onlyClient: NORTHWIND.id }), ["Ben's, at Northwind"]);
     assert(throws(() => tasksLoad(request({}, { assignee: BEN.id }), RESPONSE)) instanceof ForbiddenError, "not limited");
+  });
+
+  test("a page an app limits holds no project, task, time entry or client outside its scope", () => {
+    const told: [WorkTasksAction, WorkTasksRequest][] = [];
+
+    setUp({
+      currentUserId: () => BEN.id,
+      authorize: (action, about) => {
+        told.push([action, about]);
+
+        return true;
+      },
+    });
+
+    const harborSite = recordProject({ clientId: HARBOR.id, name: "Harbor site" });
+    const northSite = recordProject({ clientId: NORTHWIND.id, name: "Northwind site" });
+    const adasAlone = recordProject({ clientId: HARBOR.id, name: "Ada's alone" });
+    const bensHarbor = recordTask({ clientId: HARBOR.id, projectId: harborSite.id, title: "Ben's, Harbor", assigneeUserId: BEN.id });
+    const adasHarbor = recordTask({ clientId: HARBOR.id, projectId: harborSite.id, title: "Ada's, Harbor", assigneeUserId: ADA.id });
+    const bensNorth = recordTask({ clientId: NORTHWIND.id, projectId: northSite.id, title: "Ben's, Northwind", assigneeUserId: BEN.id });
+
+    recordTask({ clientId: HARBOR.id, projectId: adasAlone.id, title: "Ada's alone", assigneeUserId: ADA.id });
+    recordTime({ taskId: bensHarbor.id, userId: BEN.id, workedOn: "2026-12-21", minutes: 30 });
+    recordTime({ taskId: adasHarbor.id, userId: BEN.id, workedOn: "2026-12-21", minutes: 20 });
+    recordTime({ taskId: adasHarbor.id, userId: ADA.id, workedOn: "2026-12-21", minutes: 40 });
+    recordTime({ taskId: bensNorth.id, userId: BEN.id, workedOn: "2026-12-21", minutes: 10 });
+
+    const week = request({}, { week: "2026-12-21" });
+    const names = (rows: { name: string }[]) => rows.map((row) => row.name).sort();
+    const minutes = (rows: { minutes: number }[]) => rows.map((row) => row.minutes).sort();
+
+    // One person's tasks, whatever the query asks for.
+    const own = { onlyAssignee: BEN.id };
+    const ownTasks = tasksLoad(request({}, { assignee: ADA.id }), RESPONSE, own);
+
+    assert(ownTasks.tasks.length === 2 && ownTasks.tasks.every((task) => task.assigneeUserId === BEN.id), "the tasks page");
+    equal(names(ownTasks.projects), ["Harbor site", "Northwind site"], "the project choices of the tasks page");
+
+    const ownTime = timeLoad(week, RESPONSE, own);
+
+    equal(ownTime.tasks.map((task) => task.title).sort(), ["Ben's, Harbor", "Ben's, Northwind"], "the tasks of the time page");
+    equal(minutes(ownTime.entries), [10, 30], "the entries of the time page");
+
+    const ownProjects = projectsLoad(request(), RESPONSE, own);
+
+    equal(names(ownProjects.projects), ["Harbor site", "Northwind site"], "the projects page");
+    equal(ownProjects.total, 2);
+    equal(ownProjects.projects.map((project) => [project.taskCount, project.minutes]), [[1, 30], [1, 10]], "its totals are the person's");
+
+    const ownProject = projectLoad(request({ id: harborSite.id }), RESPONSE, own);
+
+    equal(ownProject.tasks.map((task) => task.title), ["Ben's, Harbor"], "the tasks of the project page");
+    equal(minutes(ownProject.entries), [30], "the time of the project page");
+    equal([ownProject.entryTotal, ownProject.project.minutes, ownProject.project.taskCount], [1, 30, 1]);
+    assert(throws(() => projectLoad(request({ id: adasAlone.id }), RESPONSE, own)) instanceof NotFoundError, "a project with no task of theirs");
+
+    // One client's work, whatever the query asks for.
+    const client = { onlyClient: NORTHWIND.id };
+    const clientTasks = tasksLoad(request({}, { client: HARBOR.id }), RESPONSE, client);
+
+    equal(clientTasks.tasks.map((task) => task.title), ["Ben's, Northwind"]);
+    equal(names(clientTasks.projects), ["Northwind site"]);
+    equal(names(clientTasks.clients), [NORTHWIND.name]);
+
+    const clientTime = timeLoad(week, RESPONSE, client);
+
+    equal(clientTime.tasks.map((task) => task.title), ["Ben's, Northwind"]);
+    equal(minutes(clientTime.entries), [10]);
+    equal(names(clientTime.clients), [NORTHWIND.name]);
+
+    const clientProjects = projectsLoad(request({}, { client: HARBOR.id }), RESPONSE, client);
+
+    equal(names(clientProjects.projects), ["Northwind site"]);
+    equal(names(clientProjects.clients), [NORTHWIND.name]);
+    equal(clientProjects.filter.client, NORTHWIND.id);
+    equal(names(projectLoad(request({ id: northSite.id }), RESPONSE, client).clients), [NORTHWIND.name]);
+    assert(throws(() => projectLoad(request({ id: harborSite.id }), RESPONSE, client)) instanceof NotFoundError, "another client's project");
+
+    // The hook is told what each page is limited to.
+    told.length = 0;
+    timeLoad(week, RESPONSE, own);
+    projectsLoad(request(), RESPONSE, client);
+    projectLoad(request({ id: harborSite.id }), RESPONSE, own);
+
+    const reads = told.filter((each) => each[0] === WorkTasksAction.Read).map((each) => [each[1].assigneeUserId, each[1].clientId]);
+
+    equal(reads, [[BEN.id, null], [null, NORTHWIND.id], [BEN.id, HARBOR.id]]);
+
+    // A page that is not limited holds everything.
+    equal(names(projectsLoad(request(), RESPONSE).projects), ["Ada's alone", "Harbor site", "Northwind site"]);
+    equal(minutes(projectLoad(request({ id: harborSite.id }), RESPONSE).entries), [20, 30, 40]);
   });
 
   test("the functions an app calls from its own code ask no hook", () => {

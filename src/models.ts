@@ -130,7 +130,7 @@ export const CLIENT_WORDS: Words = {
 
 /**
  * What a request is about, for the app's authorize hook. userId is the
- * current user's id from the currentUserId hook, or null. For a request
+ * signed-in user's id from the currentUserId hook, never null. For a request
  * about one task, or about time logged on one, subject is the record the
  * task is about, clientId its client and assigneeUserId its assignee. For a
  * project, and for an invoice of unbilled time, clientId is the client. On
@@ -139,7 +139,7 @@ export const CLIENT_WORDS: Words = {
  * record, a task nobody is assigned, or a page of everyone's tasks.
  */
 export interface WorkTasksRequest {
-  userId: string | null;
+  userId: string;
   subject: Subject | null;
   clientId: string | null;
   assigneeUserId: string | null;
@@ -255,10 +255,28 @@ export interface TaskListLinks {
   task: (id: string) => string;
 }
 
-/** What narrows a list of projects. */
+/**
+ * What narrows a list of projects. assigneeUserId keeps the projects that
+ * have a task assigned to the person.
+ */
 export interface ProjectFilter {
   clientId?: string;
   status?: ProjectStatus;
+  assigneeUserId?: string;
+}
+
+/**
+ * What an app's page limits a page of the package to. onlyAssignee limits
+ * it to one person's tasks, the projects that have one and the time logged
+ * on them. onlyClient limits it to one client's projects, tasks and time,
+ * and to that client's name. They replace what the query asks for, and the
+ * authorize hook is given them as `about.assigneeUserId` and
+ * `about.clientId`. An app passes them for a person who may see only their
+ * own tasks or only one client's.
+ */
+export interface PageScope {
+  onlyAssignee?: string;
+  onlyClient?: string;
 }
 
 /**
@@ -331,9 +349,11 @@ export interface TimeEntryRow extends TimeEntry {
 /**
  * What narrows a list of time entries. fromOn and toOn are the first and
  * last day. unbilled true keeps the billable entries no invoice has billed.
+ * assigneeUserId keeps the time logged on the tasks assigned to a person.
  */
 export interface TimeEntryFilter {
   userId?: string;
+  assigneeUserId?: string;
   clientId?: string;
   projectId?: string;
   taskId?: string;

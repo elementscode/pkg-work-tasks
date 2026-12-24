@@ -1,6 +1,6 @@
 import { ForbiddenError, LiveTable, NotFoundError, Sql, db, sql } from "@elements/app";
 import { checkedId, checkedSubject, isId } from "./checks";
-import { aboutTask, allowed, authorize, currentUser, userOptions } from "./configure";
+import { aboutTask, allowed, authorize, currentUser, requireUser, userOptions } from "./configure";
 import {
   ListedTask,
   PageOptions,
@@ -101,6 +101,8 @@ function addListed(item: Partial<ListedTask>): ListedTask {
    the list's record, or not filed under the list's client, is not found,
    so a list changes only its own tasks. */
 function changeListed(item: ListedTask): ListedTask {
+  requireUser();
+
   const subject = subjectOf(item);
   const stored = findTask(item.id);
 

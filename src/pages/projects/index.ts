@@ -4,13 +4,14 @@ import { authorize, workTasksOptions } from "../../configure";
 import {
   ClientOption,
   PROJECT_STATUSES,
+  PageScope,
   ProjectFilter,
   ProjectWithTotals,
   WorkTasksAction,
   lastPage,
   pageNumber,
 } from "../../models";
-import { pageContext } from "../../page-data";
+import { clientsInScope, pageContext, scopeFilter, scopeOf } from "../../page-data";
 import { listProjectsPage } from "../../projects";
 import { projectWithoutMoney } from "../../viewer";
 
@@ -73,24 +74,29 @@ export interface ProjectsLinks {
  * Loads the projects page: one page of projects, by name. The query narrows
  * it: `client` is a client's id, `status` is a project status and `page` is
  * the page. It has a route's signature, so an app's route passes its own
- * req and res.
+ * req and res, and `{ onlyAssignee?, onlyClient? }` to limit the list to
+ * the projects that have a task of one person's, or to one client's.
  *
  * @server
  */
-export default function load(req: Request, res: Response): ProjectsData {
-  authorize(WorkTasksAction.Read);
+export default function load(req: Request, res: Response, limit: PageScope = {}): ProjectsData {
+  const about = scopeOf(limit);
+
+  authorize(WorkTasksAction.Read, about);
 
   const options = workTasksOptions();
-  const context = pageContext();
+  const context = pageContext(about);
   const query = req.query ?? {};
   const status = PROJECT_STATUSES.find((each) => each === query.status);
 
+  // What the app's page limited the page to replaces what the query asks for.
   const filter: ProjectsFilter = {
-    client: isId(query.client) ? query.client : "",
+    client: about.clientId ?? (isId(query.client) ? query.client : ""),
     status: status ?? "",
   };
 
   const narrowed: ProjectFilter = {
+    ...scopeFilter(about),
     clientId: filter.client || undefined,
     status,
   };
@@ -107,7 +113,7 @@ export default function load(req: Request, res: Response): ProjectsData {
   return {
     title: "Projects",
     currency: options.currency,
-    clients: context.clients,
+    clients: clientsInScope(context.clients, about),
     projects: context.canBill ? list.rows : list.rows.map(projectWithoutMoney),
     filter,
     page,

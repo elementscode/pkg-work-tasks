@@ -26,11 +26,32 @@ No key has to be set. Configuration lists the two optional keys.
 ### Setup
 
 ```ts setup/packages.ts
+import * as auth from "@elements/auth";
 import * as workTasks from "@elements/work-tasks";
+import { WorkTasksAction } from "@elements/work-tasks/models";
 
 workTasks.configure({}, {
-  authorize: () => true,
-  currentUserId: () => "3f2b8c1e-6a4d-4e9b-8c7a-5d1e2f3a4b6c",
+  authorize: (action) => {
+    switch (action) {
+      case WorkTasksAction.Read:
+      case WorkTasksAction.ManageTasks:
+      case WorkTasksAction.LogTime:
+        auth.requireRoles(["staff"]);
+
+        return true;
+
+      case WorkTasksAction.ManageProjects:
+      case WorkTasksAction.ManageTime:
+      case WorkTasksAction.Bill:
+        auth.requireRoles(["owner"]);
+
+        return true;
+
+      default:
+        return false;
+    }
+  },
+  currentUserId: () => auth.currentUser()?.id ?? null,
   clients: () => [
     {
       id: "9a7c5e3b-1d2f-4a6b-8c0d-2e4f6a8b0c1d",
@@ -41,8 +62,10 @@ workTasks.configure({}, {
 });
 ```
 
-These three hooks make the pages work in an app with no users and no
-clients. Each id is a UUID.
+These three hooks make the pages work, and this call takes the first two
+from `@elements/auth`. Every page and function is for a signed-in user: with
+nobody signed in the package refuses with a `ForbiddenError` before it asks
+`authorize`. Each id is a UUID.
 
 ### Routes
 
@@ -126,15 +149,25 @@ import { WorkTasksAction } from "@elements/work-tasks/models";
 
 workTasks.configure({}, {
   authorize: (action, about) => {
-    if (auth.currentUser() === undefined) {
-      return false;
-    }
+    const user = auth.requireRoles(["staff"]);
+    const manager = user.roles.includes("manager");
 
-    if (isManager()) {
-      return true;
-    }
+    switch (action) {
+      case WorkTasksAction.Read:
+        return true;
 
-    return action === WorkTasksAction.Read || about.assigneeUserId === about.userId;
+      case WorkTasksAction.ManageTasks:
+      case WorkTasksAction.LogTime:
+        return manager || about.assigneeUserId === user.id;
+
+      case WorkTasksAction.ManageProjects:
+      case WorkTasksAction.ManageTime:
+      case WorkTasksAction.Bill:
+        return manager;
+
+      default:
+        return false;
+    }
   },
   currentUserId: () => auth.currentUser()?.id ?? null,
   clients: () => workClients.clientOptions(),
@@ -143,7 +176,7 @@ workTasks.configure({}, {
 ```
 
 `about` is `{ userId, subject, clientId, assigneeUserId }`. `about.userId` is
-the current user. For a task, and for time logged on a task, `about.subject`
+the signed-in user, always an id. For a task, and for time logged on a task, `about.subject`
 is the record the task is about (`{ kind, id }`, or `null`), `about.clientId`
 its client and `about.assigneeUserId` its assignee, or `null`. For a change, a
 status change and a change through `<TaskList>` they are the stored task's.
@@ -151,12 +184,15 @@ For a new task they are the new task's, and `saveTask` asks a second time
 with the new record and client when a change moves a task to another one.
 For a project and for `createInvoiceFor`, `about.clientId` is the client and
 the other two are `null`. For `loadTaskList` they are its `subject` and
-`clientId`. For the `load` of `tasks` they are the `onlyAssignee` and
-`onlyClient` the app passed, or `null`, and for `projects`, `time` and
+`clientId`. For the `load` of `tasks`, `projects`, `project` and `time` they
+are the `onlyAssignee` and `onlyClient` the app passed, or `null`, and for
 `unbilled` all three are `null`.
 
 ```ts app/pages/tasks/index.ts
-return new html({ data: load(req, res, isManager() ? {} : { onlyAssignee: userId }) });
+const user = auth.requireRoles(["staff"]);
+const limit = user.roles.includes("manager") ? {} : { onlyAssignee: user.id };
+
+return new html({ data: load(req, res, limit) });
 ```
 
 With no `createInvoice` hook the unbilled page has no Create invoice button.
@@ -213,8 +249,8 @@ The package awaits each hook.
 
 | Hook | Type | What the app supplies |
 |---|---|---|
-| `authorize` | `(action: WorkTasksAction, about: WorkTasksRequest) => boolean \| Promise<boolean>` | `true` to allow the action. Any other answer, and no hook, is a `ForbiddenError`. An error the hook throws is thrown on unchanged. `about` is `{ userId, subject, clientId, assigneeUserId }`. |
-| `currentUserId` | `() => string \| null \| Promise<string \| null>` | The signed-in person's id, for `logTime` and the week of the time page. |
+| `authorize` | `(action: WorkTasksAction, about: WorkTasksRequest) => boolean \| Promise<boolean>` | `true` to allow the action. Any other answer, and no hook, is a `ForbiddenError`. An error the hook throws is thrown on unchanged. It is asked only about a signed-in user. `about` is `{ userId, subject, clientId, assigneeUserId }`. |
+| `currentUserId` | `() => string \| null \| Promise<string \| null>` | The signed-in person's id, for `logTime` and the week of the time page. `null` is nobody, and every page and function then throws a `ForbiddenError`. |
 | `clients` | `() => ClientOption[] \| Promise<ClientOption[]>` | Every client that can be given work: `{ id, name, defaultRateCents }`. |
 | `users` | `() => UserOption[] \| Promise<UserOption[]>` | The people a task can be assigned to: `{ id, name }`. |
 | `createInvoice` | `(clientId: string, lines: UnbilledLine[]) => string \| Promise<string>` | Creates an invoice from the lines, calls `markBilled` for each line's `entryIds`, and returns the id of the invoice. A throw undoes the billed marks. |
@@ -277,8 +313,13 @@ app calls `releaseBilled` from the invoices package's hooks:
 and `view=list` for the table of every task. `time` reads `week`, any day
 of the week to show. `task` and `project` throw `NotFoundError` for an unknown `req.params.id`.
 
-The `load` of `tasks` also takes `{ onlyAssignee?, onlyClient? }`: the page
-then holds one person's tasks or one client's, whatever its query asks for.
+The `load` of `tasks`, `projects`, `project` and `time` also takes
+`{ onlyAssignee?, onlyClient? }`, as its third argument, or among the options
+of `tasks`. The page then holds one person's tasks or one client's, whatever
+its query asks for: with `onlyAssignee` the person's tasks, the projects that
+have one, the time logged on them and their totals, and with `onlyClient`
+that client's projects, tasks, time and name. `project` throws
+`NotFoundError` for a project outside the limit.
 
 The `load` of `tasks` and of `task` takes a third argument,
 `{ words?, billing? }`, as does `loadTaskList`. `words` is

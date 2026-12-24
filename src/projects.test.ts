@@ -187,7 +187,7 @@ test("projects", () => {
     equal(listProjectsPage({}, 3, 2).rows, []);
 
     equal(listProjectOptions().map((each) => each.name), ["audit", "Catalog", "Website"]);
-    equal(listProjectOptions(NORTHWIND.id), [
+    equal(listProjectOptions({ clientId: NORTHWIND.id }), [
       { id: first.rows[1].id, clientId: NORTHWIND.id, name: "Catalog", status: ProjectStatus.Active },
     ]);
   });

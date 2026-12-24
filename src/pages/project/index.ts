@@ -1,7 +1,8 @@
 import { Request, Response } from "@elements/app";
-import { authorize, workTasksOptions } from "../../configure";
+import { authorize, requireUser, workTasksOptions } from "../../configure";
 import {
   ClientOption,
+  PageScope,
   ProjectOption,
   ProjectWithTotals,
   TaskWithTotals,
@@ -10,7 +11,7 @@ import {
   WorkTasksAction,
   localDay,
 } from "../../models";
-import { pageContext } from "../../page-data";
+import { clientsInScope, pageContext, scopeFilter, scopeOf } from "../../page-data";
 import { findProject } from "../../projects";
 import { listBoardTasks } from "../../tasks";
 import { listTimeEntriesPage } from "../../time";
@@ -81,26 +82,34 @@ export interface ProjectLinks {
  * Loads the page of the project whose id is `req.params.id`, so an app
  * routes it at an address that ends in `:id`. It throws a NotFoundError when no project
  * has the id. It has a route's signature, so an app's route passes its own
- * req and res.
+ * req and res, and `{ onlyAssignee?, onlyClient? }` to limit the page. With
+ * onlyClient a project of another client is not found. With onlyAssignee a
+ * project with no task of that person's is not found, and the page holds
+ * that person's tasks, the time logged on them and their totals.
  *
  * @server
  */
-export default function load(req: Request, res: Response): ProjectData {
-  const project = findProject(String(req.params?.id ?? ""));
+export default function load(req: Request, res: Response, limit: PageScope = {}): ProjectData {
+  requireUser();
 
-  authorize(WorkTasksAction.Read, { clientId: project.clientId });
+  const scope = scopeOf(limit);
+  const project = findProject(String(req.params?.id ?? ""), scopeFilter(scope));
+  const about = { clientId: project.clientId, assigneeUserId: scope.assigneeUserId };
+
+  authorize(WorkTasksAction.Read, about);
 
   const options = workTasksOptions();
-  const context = pageContext({ clientId: project.clientId });
-  const tasks = listBoardTasks({ projectId: project.id }, DONE_SHOWN);
-  const time = listTimeEntriesPage({ projectId: project.id }, 1, RECENT_TIME);
+  const context = pageContext(about);
+  const within = { projectId: project.id, assigneeUserId: scope.assigneeUserId ?? undefined };
+  const tasks = listBoardTasks(within, DONE_SHOWN);
+  const time = listTimeEntriesPage(within, 1, RECENT_TIME);
 
   return {
     title: project.name,
     currency: options.currency,
     today: localDay(new Date()),
     project: context.canBill ? project : projectWithoutMoney(project),
-    clients: context.clients,
+    clients: clientsInScope(context.clients, scope),
     users: context.users,
     projects: [{ id: project.id, clientId: project.clientId, name: project.name, status: project.status }],
     tasks: context.canBill ? tasks : tasks.map(taskWithoutMoney),

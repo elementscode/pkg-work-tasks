@@ -2,6 +2,7 @@ import { Request, Response } from "@elements/app";
 import { authorize, currentUser, workTasksOptions } from "../../configure";
 import {
   ClientOption,
+  PageScope,
   TimeEntryRow,
   WorkTasksAction,
   addDays,
@@ -10,7 +11,7 @@ import {
   userName,
   weekStart,
 } from "../../models";
-import { pageContext } from "../../page-data";
+import { clientsInScope, pageContext, scopeFilter, scopeOf } from "../../page-data";
 import { listTasks } from "../../tasks";
 import { listTimeEntries } from "../../time";
 import { timeWithoutMoney } from "../../viewer";
@@ -68,15 +69,19 @@ export interface TimeLinks {
  * Loads the time page for the current user, from the app's currentUserId
  * hook. The query's `week` is any day of the week to show, and with none it
  * is this week. It has a route's signature, so an app's route passes its
- * own req and res.
+ * own req and res, and `{ onlyAssignee?, onlyClient? }` to limit the tasks
+ * time can be logged on, the person's entries and the clients named to one
+ * person's tasks or one client's.
  *
  * @server
  */
-export default function load(req: Request, res: Response): TimeData {
-  authorize(WorkTasksAction.Read);
+export default function load(req: Request, res: Response, limit: PageScope = {}): TimeData {
+  const about = scopeOf(limit);
+
+  authorize(WorkTasksAction.Read, about);
 
   const options = workTasksOptions();
-  const context = pageContext();
+  const context = pageContext(about);
   const today = localDay(new Date());
   const week = req.query?.week;
   const weekStartsOn = weekStart(isDay(week) ? week : today);
@@ -84,9 +89,9 @@ export default function load(req: Request, res: Response): TimeData {
 
   const entries = me === null
     ? []
-    : listTimeEntries({ userId: me, fromOn: weekStartsOn, toOn: addDays(weekStartsOn, 6) });
+    : listTimeEntries({ ...scopeFilter(about), userId: me, fromOn: weekStartsOn, toOn: addDays(weekStartsOn, 6) });
 
-  const tasks = listTasks({ open: true }).map((task): TimeTask => {
+  const tasks = listTasks({ ...scopeFilter(about), open: true }).map((task): TimeTask => {
     return {
       id: task.id,
       title: task.title,
@@ -105,7 +110,7 @@ export default function load(req: Request, res: Response): TimeData {
     weekStartsOn,
     userId: me,
     userName: me === null ? "" : userName(context.users, me),
-    clients: context.clients,
+    clients: clientsInScope(context.clients, about),
     entries: context.canBill ? entries : entries.map(timeWithoutMoney),
     tasks: tasks.filter((task) => task.mine).concat(tasks.filter((task) => !task.mine)),
     weekTargetMinutes: options.weekTargetMinutes,

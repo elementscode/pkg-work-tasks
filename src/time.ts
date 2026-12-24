@@ -1,7 +1,7 @@
 import { NotFoundError, Sql, ValidationError, db, sql } from "@elements/app";
 import { checkedDay, checkedId, checkedRate, isId, typed } from "./checks";
 import { entryCentsSql, timeEntryColumns } from "./columns";
-import { About, aboutTask, allowed, authorize, currentUser } from "./configure";
+import { About, aboutTask, allowed, authorize, currentUser, requireUser } from "./configure";
 import {
   NewTimeEntry,
   Paged,
@@ -130,7 +130,7 @@ export function recordTime(input: NewTimeEntry & { userId: string }): TimeEntry 
  * @rpc
  */
 export function logTime(input: NewTimeEntry): TimeEntry {
-  const me = currentUser();
+  const me = requireUser();
   const own = input.userId === undefined || input.userId === me;
   const about = aboutTaskOf(input.taskId);
 
@@ -140,15 +140,29 @@ export function logTime(input: NewTimeEntry): TimeEntry {
     authorize(WorkTasksAction.Bill, about);
   }
 
-  const userId = input.userId ?? me;
-
-  if (userId === null) {
-    throw new ValidationError("Nobody is signed in to log this time for.");
-  }
-
-  const saved = recordTime({ ...input, userId });
+  const saved = recordTime({
+    taskId: input.taskId,
+    userId: input.userId ?? me,
+    workedOn: input.workedOn,
+    minutes: input.minutes,
+    note: input.note,
+    billable: billableGiven(input.billable, about),
+    rateCents: input.rateCents,
+  });
 
   return allowed(WorkTasksAction.Bill, about) ? saved : timeWithoutMoney(saved);
+}
+
+/* The billable a caller gave, when the caller may set it. Whether time is
+   billable is a fact of the task, which a person with the ManageTasks action
+   for the task decides. For anyone else nothing is given: a new entry takes
+   its task's billable and a changed one keeps the stored value. */
+function billableGiven(billable: boolean | undefined, about: About): boolean | undefined {
+  if (billable === undefined) {
+    return undefined;
+  }
+
+  return billable;
 }
 
 /* The action a person needs for an entry: LogTime for the current user's
@@ -179,6 +193,8 @@ function authorizeChange(entry: TimeEntry, what: string): void {
  * @rpc
  */
 export function updateTimeEntry(id: string, changes: TimeEntryChanges): TimeEntry {
+  requireUser();
+
   const stored = readTimeEntry(id);
 
   authorizeChange(stored, "changed");
@@ -193,6 +209,8 @@ export function updateTimeEntry(id: string, changes: TimeEntryChanges): TimeEntr
   if (changes.rateCents !== undefined && changes.rateCents !== stored.rateCents) {
     authorize(WorkTasksAction.Bill, about);
   }
+
+  const billable = billableGiven(changes.billable, about) ?? stored.billable;
 
   const saved = db.tx(() => {
     const task = taskOf(changes.taskId ?? stored.taskId);
@@ -209,7 +227,7 @@ export function updateTimeEntry(id: string, changes: TimeEntryChanges): TimeEntr
         workedOn = ${checkedDay(changes.workedOn ?? stored.workedOn, "The day")}::date,
         minutes = ${checkedMinutes(changes.minutes ?? stored.minutes)},
         note = ${changes.note === undefined ? stored.note : typed(changes.note)}::text,
-        billable = ${changes.billable ?? stored.billable},
+        billable = ${billable},
         rateCents = ${checkedRate(rateCents)}::bigint
       where e.id = ${stored.id}
       returning ${timeEntryColumns()}
@@ -227,6 +245,8 @@ export function updateTimeEntry(id: string, changes: TimeEntryChanges): TimeEntr
  * @rpc
  */
 export function deleteTimeEntry(id: string): void {
+  requireUser();
+
   const stored = readTimeEntry(id);
 
   authorizeChange(stored, "deleted");
@@ -243,6 +263,10 @@ function timeFilter(filter: TimeEntryFilter): Sql {
 
   if (filter.userId !== undefined) {
     filters.push(sql`e.userId = ${checkedId(filter.userId, "A person")}`);
+  }
+
+  if (filter.assigneeUserId !== undefined) {
+    filters.push(sql`t.assigneeUserId = ${checkedId(filter.assigneeUserId, "An assignee")}`);
   }
 
   if (filter.clientId !== undefined) {

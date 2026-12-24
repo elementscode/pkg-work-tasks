@@ -1,7 +1,7 @@
 import { NotFoundError, Sql, ValidationError, db, sql } from "@elements/app";
 import { checkedDay, checkedId, checkedRate, checkedSubject, isId, optionalDay, typed } from "./checks";
 import { taskColumns } from "./columns";
-import { About, aboutTask, allowed, authorize, clientOptions } from "./configure";
+import { About, aboutTask, allowed, authorize, clientOptions, requireUser } from "./configure";
 import {
   NewTask,
   Paged,
@@ -336,6 +336,8 @@ export function addTask(input: NewTask, id: string | null): Task {
  * @rpc
  */
 export function saveTask(input: NewTask): Task {
+  requireUser();
+
   const stored = input.id === undefined ? null : findTask(input.id);
   const before = stored === null ? null : aboutTask(stored);
   const after = aboutSaved(input, stored);
@@ -404,6 +406,8 @@ function sameRecord(a: About, b: About): boolean {
  * @rpc
  */
 export function setTaskStatus(id: string, status: TaskStatus): Task {
+  requireUser();
+
   const stored = findTask(id);
 
   authorize(WorkTasksAction.ManageTasks, aboutTask(stored));

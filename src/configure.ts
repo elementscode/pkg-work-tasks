@@ -19,17 +19,18 @@ export interface WorkTasksOptions {
  */
 export interface WorkTasksHooks {
   /**
-   * Decides whether the current session may take an action. It returns
+   * Decides whether the signed-in user may take an action. It returns
    * true to allow it. Any other answer refuses: false, nothing, or no
-   * `authorize` passed. It may also throw to refuse, such as an AuthError
-   * that sends a signed-out person to sign in, and that error is thrown on
-   * unchanged. Every page's load function, every `@rpc` function and every
-   * handler of the live task list calls it first with the action it
-   * performs. It may return a promise, which is awaited before anything is
-   * read or written.
+   * `authorize` passed. It may also throw to refuse, and that error is
+   * thrown on unchanged. Every page's load function, every `@rpc` function
+   * and every handler of the live task list calls it first with the action
+   * it performs. It may return a promise, which is awaited before anything
+   * is read or written. With nobody signed in, which is a `currentUserId`
+   * that answers null or is not passed, the package refuses with a
+   * ForbiddenError and does not call it.
    *
    * `about` is what the request reads or changes. `about.userId` is the
-   * current user. For one task, and for time logged on it,
+   * signed-in user, always an id. For one task, and for time logged on it,
    * `about.subject` is the record the task is about, `about.clientId` its
    * client and `about.assigneeUserId` its assignee, so
    * `about.assigneeUserId === about.userId` is "their own task". For a
@@ -41,7 +42,8 @@ export interface WorkTasksHooks {
 
   /**
    * The id of the current user: who is logging time, and whose week the
-   * time page shows. Null, or no hook, is nobody.
+   * time page shows. Null, or no hook, is nobody, and the package refuses
+   * every request of nobody.
    */
   currentUserId?: () => string | null | Promise<string | null>;
 
@@ -94,8 +96,9 @@ export function workTasksOptions(): Required<WorkTasksOptions> {
 
 /**
  * Throws unless the app's `authorize` hook returns true for the action.
- * The package decides: no hook, false, nothing or any other answer is a
- * ForbiddenError. An error the hook throws is thrown on unchanged.
+ * The package decides: no hook, nobody signed in, false, nothing or any
+ * other answer is a ForbiddenError. An error the hook throws is thrown on
+ * unchanged.
  *
  * The build awaits the call, because the hook may read the app's database.
  *
@@ -112,8 +115,12 @@ export async function authorizeAsync(action: WorkTasksAction, about: About = {})
     throw new ForbiddenError();
   }
 
+  // Nobody is signed in. The package has no public action, so it refuses
+  // here and the hook is never asked to decide for nobody.
+  const userId = await requireUserAsync();
+
   const request: WorkTasksRequest = {
-    userId: await currentUserAsync(),
+    userId,
     subject: about.subject ?? null,
     clientId: about.clientId ?? null,
     assigneeUserId: about.assigneeUserId ?? null,
@@ -221,7 +228,32 @@ export function currentUser(): string | null {
 
 /** @server */
 export async function currentUserAsync(): Promise<string | null> {
-  return hooks.currentUserId ? await hooks.currentUserId() : null;
+  const userId = hooks.currentUserId ? await hooks.currentUserId() : null;
+
+  return typeof userId === "string" && userId !== "" ? userId : null;
+}
+
+/**
+ * The id of the current user, or a ForbiddenError when nobody is signed
+ * in. A function a browser reaches calls it before it reads a row by an id
+ * the browser sent, so nobody learns whether an id names a row.
+ *
+ * @server
+ * @redirect to=requireUserAsync
+ */
+export function requireUser(): string {
+  throw new Error("@elements/work-tasks: requireUser() is called through requireUserAsync().");
+}
+
+/** @server */
+export async function requireUserAsync(): Promise<string> {
+  const userId = await currentUserAsync();
+
+  if (userId === null) {
+    throw new ForbiddenError();
+  }
+
+  return userId;
 }
 
 /**

@@ -98,17 +98,19 @@ test("time", () => {
     equal(listTimeEntries(), []);
   });
 
-  test("with nobody signed in, logTime needs a userId", () => {
+  test("with nobody signed in, logTime is refused, for oneself and for a person named", () => {
     setUp({ currentUserId: () => null });
 
     const proposal = task();
 
-    invalid(
-      () => logTime({ taskId: proposal.id, workedOn: "2026-12-21", minutes: 60 }),
-      "Nobody is signed in to log this time for.",
+    assert(throws(() => logTime({ taskId: proposal.id, workedOn: "2026-12-21", minutes: 60 })) instanceof ForbiddenError);
+
+    assert(
+      throws(() => logTime({ taskId: proposal.id, userId: BEN.id, workedOn: "2026-12-21", minutes: 60 })) instanceof ForbiddenError,
+      "a person named in the call signs nobody in",
     );
 
-    equal(logTime({ taskId: proposal.id, userId: BEN.id, workedOn: "2026-12-21", minutes: 60 }).userId, BEN.id);
+    equal(listTimeEntries({ taskId: proposal.id }), []);
   });
 
   test("LogTime is for one's own time and ManageTime is for someone else's", () => {

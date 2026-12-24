@@ -1,7 +1,7 @@
 import { NotFoundError, Sql, ValidationError, db, sql } from "@elements/app";
 import { checkedId, checkedRate, isId, optionalDay } from "./checks";
 import { entryCentsSql, projectColumns } from "./columns";
-import { allowed, authorize, clientOptions, hasClients } from "./configure";
+import { allowed, authorize, clientOptions, hasClients, requireUser } from "./configure";
 import {
   NewProject,
   PROJECT_STATUSES,
@@ -17,22 +17,32 @@ import {
 import { projectWithoutMoney } from "./viewer";
 
 /* Every project that passes a filter, with its counts of tasks and the time
-   logged on them. */
-function selectProjects(filter: Sql, limit: Sql = sql``): Sql {
+   logged on them. With an assignee the counts and the time are of the
+   tasks assigned to that person, so a list limited to one person's tasks
+   adds up nobody else's. */
+function selectProjects(filter: Sql, limit: Sql = sql``, assigneeUserId?: string): Sql {
+  const counted = assigneeUserId === undefined
+    ? sql`true`
+    : sql`t.assigneeUserId = ${checkedId(assigneeUserId, "An assignee")}`;
+
   return sql`
     select
       ${projectColumns()},
       (
         select count(*)
         from workTasks.tasks t
-        where t.projectId = p.id
+        where
+          t.projectId = p.id
+          and ${counted}
       )::int as taskCount,
       (
         select count(*)
         from workTasks.tasks t
         where
           t.projectId = p.id
-          and t.status <> ${TaskStatus.Done}      )::int as openTaskCount,
+          and t.status <> ${TaskStatus.Done}
+          and ${counted}
+      )::int as openTaskCount,
       coalesce(w.minutes, 0)::int as minutes,
       coalesce(w.billableMinutes, 0)::int as billableMinutes,
       coalesce(w.amountCents, 0)::float8 as amountCents
@@ -44,7 +54,9 @@ function selectProjects(filter: Sql, limit: Sql = sql``): Sql {
         sum(${entryCentsSql()}) filter (where e.billable) as amountCents
       from workTasks.timeEntries e
       join workTasks.tasks t on t.id = e.taskId
-      where t.projectId = p.id
+      where
+        t.projectId = p.id
+        and ${counted}
     ) w on true
     where ${filter}
     order by
@@ -66,6 +78,18 @@ function projectFilter(filter: ProjectFilter): Sql {
     filters.push(sql`p.status = ${filter.status}`);
   }
 
+  if (filter.assigneeUserId !== undefined) {
+    filters.push(sql`
+      exists (
+        select 1
+        from workTasks.tasks own
+        where
+          own.projectId = p.id
+          and own.assigneeUserId = ${checkedId(filter.assigneeUserId, "An assignee")}
+      )
+    `);
+  }
+
   return sql.join(filters, sql` and `);
 }
 
@@ -77,7 +101,7 @@ function projectFilter(filter: ProjectFilter): Sql {
  * @server
  */
 export function listProjects(filter: ProjectFilter = {}): ProjectWithTotals[] {
-  return db.query<ProjectWithTotals>(selectProjects(projectFilter(filter))).all();
+  return db.query<ProjectWithTotals>(selectProjects(projectFilter(filter), sql``, filter.assigneeUserId)).all();
 }
 
 /**
@@ -101,18 +125,18 @@ export function listProjectsPage(filter: ProjectFilter, page: number, pageSize: 
   `;
 
   return {
-    rows: db.query<ProjectWithTotals>(selectProjects(where, limit)).all(),
+    rows: db.query<ProjectWithTotals>(selectProjects(where, limit, filter.assigneeUserId)).all(),
     total: counted.total,
   };
 }
 
 /**
- * Every project as a select offers it, by name: its id, client, name and
- * status. With a clientId, the projects of that client.
+ * The projects that pass a filter as a select offers them, by name: the
+ * id, client, name and status of each. With no filter, every project.
  *
  * @server
  */
-export function listProjectOptions(clientId?: string): ProjectOption[] {
+export function listProjectOptions(filter: ProjectFilter = {}): ProjectOption[] {
   return db.query<ProjectOption>`
     select
       p.id,
@@ -120,7 +144,7 @@ export function listProjectOptions(clientId?: string): ProjectOption[] {
       p.name,
       p.status
     from workTasks.projects p
-    where ${projectFilter({ clientId })}
+    where ${projectFilter(filter)}
     order by
       lower(p.name),
       p.id
@@ -129,16 +153,19 @@ export function listProjectOptions(clientId?: string): ProjectOption[] {
 
 /**
  * The project with an id, with its totals. It throws a NotFoundError when
- * no project has the id.
+ * no project has the id. With a filter the project also has to pass it, so
+ * a project outside what a page is limited to is not found.
  *
  * @server
  */
-export function findProject(id: string): ProjectWithTotals {
+export function findProject(id: string, filter: ProjectFilter = {}): ProjectWithTotals {
   if (!isId(id)) {
     throw new NotFoundError("No project has that id.");
   }
 
-  return db.query<ProjectWithTotals>(selectProjects(sql`p.id = ${id}`))
+  const where = sql`p.id = ${id} and ${projectFilter(filter)}`;
+
+  return db.query<ProjectWithTotals>(selectProjects(where, sql``, filter.assigneeUserId))
     .firstOrThrow("No project has that id.");
 }
 
@@ -299,6 +326,8 @@ export function checkClientOffered(clientId: string): void {
  * @rpc
  */
 export function saveProject(input: NewProject): Project {
+  requireUser();
+
   const stored = input.id === undefined ? null : readProject(input.id);
   const given = { clientId: isId(input.clientId) ? input.clientId : null };
   const about = stored === null ? given : { clientId: stored.clientId };

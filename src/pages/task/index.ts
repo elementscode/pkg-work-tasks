@@ -1,5 +1,5 @@
 import { Request, Response } from "@elements/app";
-import { aboutTask, authorize, workTasksOptions } from "../../configure";
+import { aboutTask, authorize, requireUser, workTasksOptions } from "../../configure";
 import {
   CLIENT_WORDS,
   ClientOption,
@@ -101,6 +101,8 @@ export interface TaskLinks {
  * @server
  */
 export default function load(req: Request, res: Response, shown: PageOptions = {}): TaskData {
+  requireUser();
+
   const task = findTask(String(req.params?.id ?? ""));
 
   authorize(WorkTasksAction.Read, aboutTask(task));
@@ -131,9 +133,10 @@ export default function load(req: Request, res: Response, shown: PageOptions = {
     words: shown.words ?? CLIENT_WORDS,
     billing,
     task: context.canBill ? task : taskWithoutMoney(task),
-    clients: context.clients,
+    // A person who only reads the task is given its own client and no other.
+    clients: context.canManageTasks ? context.clients : context.clients.filter((client) => client.id === task.clientId),
     users: context.users,
-    projects: listProjectOptions(task.clientId),
+    projects: listProjectOptions({ clientId: task.clientId }),
     entries: context.canBill ? time.rows : time.rows.map(timeWithoutMoney),
     page,
     pageSize: TASK_TIME_PAGE_SIZE,
