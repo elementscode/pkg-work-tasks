@@ -3,10 +3,13 @@
   description: "Tasks, projects and time tracking for a service business. Plan work on a task board, log hours on a weekly timesheet, and turn unbilled time into invoice lines.",
   keywords: ["to-do", "todo", "project management", "time sheet", "billable hours", "hours worked", "assignments"],
   version: "0.1.0",
+  engines: {
+    elements: ">=0.39.0-0",
+  },
 
   package: {
     peerDependencies: {
-      "@elements/app": ">=0.34.0",
+      "@elements/app": ">=0.35.0",
       "@elements/ui": ">=0.30.0",
     },
 

@@ -4,7 +4,7 @@
       {
         "kind": "peerDependency",
         "packageLocal": true,
-        "spec": "@elements/app@>=0.34.0",
+        "spec": "@elements/app@>=0.35.0",
         "uri": "local://@elements/app"
       },
       {
