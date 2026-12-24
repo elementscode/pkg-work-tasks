@@ -300,14 +300,23 @@ export function checkClientOffered(clientId: string): void {
  * @rpc
  */
 export function saveProject(input: NewProject): Project {
-  authorize(WorkTasksAction.ManageProjects);
-
   const stored = input.id === undefined ? null : readProject(input.id);
+  const given = { clientId: isId(input.clientId) ? input.clientId : null };
+  const about = stored === null ? given : { clientId: stored.clientId };
+
+  // A change is asked about the stored project's client, and a project
+  // that moves to another client about that client too.
+  authorize(WorkTasksAction.ManageProjects, about);
+
+  if (about.clientId !== given.clientId) {
+    authorize(WorkTasksAction.ManageProjects, given);
+  }
+
   const setsBudget = input.budgetCents !== undefined && input.budgetCents !== (stored?.budgetCents ?? null);
   const setsRate = input.rateCents !== undefined && input.rateCents !== (stored?.rateCents ?? null);
 
   if (setsBudget || setsRate) {
-    authorize(WorkTasksAction.Bill);
+    authorize(WorkTasksAction.Bill, about);
   }
 
   if (stored === null || stored.clientId !== input.clientId) {
@@ -316,5 +325,5 @@ export function saveProject(input: NewProject): Project {
 
   const saved = recordProject(input);
 
-  return allowed(WorkTasksAction.Bill) ? saved : projectWithoutMoney(saved);
+  return allowed(WorkTasksAction.Bill, { clientId: saved.clientId }) ? saved : projectWithoutMoney(saved);
 }

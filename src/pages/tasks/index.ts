@@ -107,6 +107,18 @@ export interface TasksLinks {
   client: ((id: string) => string) | null;
 }
 
+/**
+ * What an app's page decides about the tasks page. onlyAssignee limits the
+ * page to one person's tasks and onlyClient to one client's, whatever the
+ * query asks for, and the authorize hook is given them as
+ * `about.assigneeUserId` and `about.clientId`. An app passes them for a
+ * person who may see only their own tasks or only one client's.
+ */
+export interface TasksPageOptions extends PageOptions {
+  onlyAssignee?: string;
+  onlyClient?: string;
+}
+
 function idOrNone(value: unknown): string {
   return isId(value) ? value : "";
 }
@@ -116,23 +128,28 @@ function idOrNone(value: unknown): string {
  * ids, and `assignee` is a person's id or `me` for the current user.
  * `view=list` shows every task in a table, one page at a time, and `page`
  * is the page of that table. It has a route's signature, so an app's route
- * passes its own req and res, and options for the page's words and for no
- * billing.
+ * passes its own req and res, and options for the page's words, for no
+ * billing, and to limit the page to one person's tasks or one client's.
  *
  * @server
  */
-export default function load(req: Request, res: Response, options: PageOptions = {}): TasksData {
-  authorize(WorkTasksAction.Read);
+export default function load(req: Request, res: Response, options: TasksPageOptions = {}): TasksData {
+  const onlyAssignee = isId(options.onlyAssignee) ? options.onlyAssignee : null;
+  const onlyClient = isId(options.onlyClient) ? options.onlyClient : null;
+  const about = { assigneeUserId: onlyAssignee, clientId: onlyClient };
 
-  const context = pageContext();
+  authorize(WorkTasksAction.Read, about);
+
+  const context = pageContext(about);
   const me = currentUser();
   const query = req.query ?? {};
   const view: TasksView = query.view === "list" ? "list" : "board";
 
+  // What the app's page limited the page to replaces what the query asks for.
   const filter: TasksFilter = {
-    client: idOrNone(query.client),
+    client: onlyClient ?? idOrNone(query.client),
     project: idOrNone(query.project),
-    assignee: query.assignee === "me" ? "me" : idOrNone(query.assignee),
+    assignee: onlyAssignee ?? (query.assignee === "me" ? "me" : idOrNone(query.assignee)),
   };
 
   // The person's own id is the filter "Me", which the select offers once.

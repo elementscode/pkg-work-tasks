@@ -1,6 +1,6 @@
 import { ForbiddenError, LiveTable, NotFoundError, Sql, db, sql } from "@elements/app";
-import { checkedId, checkedSubject } from "./checks";
-import { allowed, authorize, currentUser, userOptions } from "./configure";
+import { checkedId, checkedSubject, isId } from "./checks";
+import { aboutTask, allowed, authorize, currentUser, userOptions } from "./configure";
 import {
   ListedTask,
   PageOptions,
@@ -70,9 +70,13 @@ function readListed(id: string): ListedTask {
    that names another client or another record is refused before this
    function is called. It keeps the id the browser gave it. */
 function addListed(item: Partial<ListedTask>): ListedTask {
-  authorize(WorkTasksAction.ManageTasks);
-
   const clientId = checkedId(item.clientId, "A task's client");
+
+  authorize(WorkTasksAction.ManageTasks, {
+    subject: subjectOf(item),
+    clientId,
+    assigneeUserId: isId(item.assigneeUserId) ? item.assigneeUserId : null,
+  });
 
   checkClientOffered(clientId);
 
@@ -98,8 +102,6 @@ function addListed(item: Partial<ListedTask>): ListedTask {
    the list's record, or not filed under the list's client, is not found,
    so a list changes only its own tasks. */
 function changeListed(item: ListedTask): ListedTask {
-  authorize(WorkTasksAction.ManageTasks);
-
   const subject = subjectOf(item);
   const stored = findTask(item.id);
 
@@ -110,6 +112,9 @@ function changeListed(item: ListedTask): ListedTask {
   ) {
     throw new NotFoundError("No task has that id.");
   }
+
+  // The hook is asked about the stored task, never about the row sent.
+  authorize(WorkTasksAction.ManageTasks, aboutTask(stored));
 
   return db.tx(() => {
     recordTask({
@@ -157,10 +162,11 @@ export const listedTasks: LiveTable<ListedTask> = new LiveTable<ListedTask>({
  * @server
  */
 export function loadTaskList(subject: Subject, clientId: string, options: PageOptions = {}): TaskListData {
-  authorize(WorkTasksAction.Read);
-
   const ref = checkedSubject(subject);
   const client = checkedId(clientId, "A task's client");
+  const about = { subject: ref, clientId: client };
+
+  authorize(WorkTasksAction.Read, about);
 
   return {
     subject: ref,
@@ -169,7 +175,7 @@ export function loadTaskList(subject: Subject, clientId: string, options: PageOp
     tasks: listedTasks.view({ subjectKind: ref.kind, subjectId: ref.id, clientId: client }),
     users: userOptions(),
     currentUserId: currentUser(),
-    canManage: allowed(WorkTasksAction.ManageTasks),
+    canManage: allowed(WorkTasksAction.ManageTasks, about),
     today: localDay(new Date()),
   };
 }

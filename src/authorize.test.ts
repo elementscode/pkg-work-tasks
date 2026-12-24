@@ -1,6 +1,7 @@
-import { ForbiddenError, test, assert, equal, throws, db } from "@elements/app";
+import { ForbiddenError, NotFoundError, test, assert, equal, throws, db, uuidv7 } from "@elements/app";
 import { allowed, configure } from "./configure";
-import { TaskStatus, UnbilledLine, WorkTasksAction } from "./models";
+import { ListedTask, TaskStatus, UnbilledLine, WorkTasksAction, WorkTasksRequest } from "./models";
+import { loadTaskList } from "./task-list";
 import projectLoad from "./pages/project";
 import projectsLoad from "./pages/projects";
 import taskLoad from "./pages/task";
@@ -11,7 +12,12 @@ import { recordProject, saveProject } from "./projects";
 import { recordTask, saveTask, setTaskStatus } from "./tasks";
 import { deleteTimeEntry, logTime, recordTime, updateTimeEntry } from "./time";
 import { createInvoiceFor, markBilled } from "./unbilled";
-import { ADA, BEN, HARBOR, LINE_ONE, NORTHWIND, RESPONSE, allowOnly, request } from "./test-data";
+import { ADA, BEN, HARBOR, LINE_ONE, NORTHWIND, RESPONSE, allowOnly, request, setUp } from "./test-data";
+
+/* Two invented records of an app that tasks are about. */
+const DEAL_A = { kind: "deal", id: "a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1" };
+
+const DEAL_B = { kind: "deal", id: "b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2" };
 
 const ACTIONS = [
   WorkTasksAction.Read,
@@ -321,6 +327,146 @@ test("authorize", () => {
 
     equal(allowed(WorkTasksAction.Bill), false);
     equal(allowed(WorkTasksAction.Read), true);
+  });
+
+  test("the hook is given the current user and the stored task's record, client and assignee", () => {
+    const asked: [WorkTasksAction, WorkTasksRequest][] = [];
+
+    setUp({
+      authorize: (action, about) => {
+        asked.push([action, about]);
+
+        return true;
+      },
+    });
+
+    const website = recordProject({ clientId: NORTHWIND.id, name: "Catalog site" });
+    const task = recordTask({ clientId: HARBOR.id, title: "Call back", subject: DEAL_A, assigneeUserId: BEN.id });
+    const entry = recordTime({ taskId: task.id, userId: ADA.id, workedOn: "2026-12-21", minutes: 60 });
+    const stored = { userId: ADA.id, subject: DEAL_A, clientId: HARBOR.id, assigneeUserId: BEN.id };
+
+    // What the hook was given the first time it was asked for an action,
+    // since the last time this was read.
+    const given = (action: WorkTasksAction): WorkTasksRequest | undefined => {
+      const about = asked.find((each) => each[0] === action)?.[1];
+
+      asked.length = 0;
+
+      return about;
+    };
+
+    given(WorkTasksAction.Read);
+
+    // What the browser sends names another assignee. The hook is told the stored one.
+    saveTask({ id: task.id, clientId: HARBOR.id, title: "Call back", assigneeUserId: ADA.id });
+    equal(given(WorkTasksAction.ManageTasks), stored);
+
+    const now = { ...stored, assigneeUserId: ADA.id };
+
+    setTaskStatus(task.id, TaskStatus.Doing);
+    equal(given(WorkTasksAction.ManageTasks), now);
+
+    taskLoad(request({ id: task.id }), RESPONSE);
+    equal(given(WorkTasksAction.Read), now);
+
+    updateTimeEntry(entry.id, { minutes: 30 });
+    equal(given(WorkTasksAction.LogTime), now);
+
+    loadTaskList(DEAL_A, HARBOR.id);
+    equal(given(WorkTasksAction.Read), { ...stored, assigneeUserId: null });
+
+    saveTask({ clientId: NORTHWIND.id, title: "New", subject: DEAL_B });
+    equal(given(WorkTasksAction.ManageTasks), { userId: ADA.id, subject: DEAL_B, clientId: NORTHWIND.id, assigneeUserId: null });
+
+    const none = { userId: ADA.id, subject: null, clientId: null, assigneeUserId: null };
+
+    tasksLoad(request(), RESPONSE);
+    equal(given(WorkTasksAction.Read), none);
+
+    projectLoad(request({ id: website.id }), RESPONSE);
+    equal(given(WorkTasksAction.Read), { ...none, clientId: NORTHWIND.id });
+
+    saveProject({ id: website.id, clientId: NORTHWIND.id, name: "Site" });
+    equal(given(WorkTasksAction.ManageProjects), { ...none, clientId: NORTHWIND.id });
+
+    tasksLoad(request({}, { assignee: ADA.id }), RESPONSE, { onlyAssignee: BEN.id });
+    equal(given(WorkTasksAction.Read), { ...none, assigneeUserId: BEN.id });
+  });
+
+  test("a hook that allows a task only when it is about one record refuses another record's task on every path", () => {
+    setUp();
+
+    const mine = recordTask({ clientId: HARBOR.id, title: "Mine", subject: DEAL_A });
+    const theirs = recordTask({ clientId: HARBOR.id, title: "Theirs", subject: DEAL_B });
+    const myTime = recordTime({ taskId: mine.id, userId: ADA.id, workedOn: "2026-12-21", minutes: 60 });
+    const theirTime = recordTime({ taskId: theirs.id, userId: ADA.id, workedOn: "2026-12-21", minutes: 60 });
+    const otherList = loadTaskList(DEAL_B, HARBOR.id).tasks;
+    const theirRow = otherList.get(theirs.id) as ListedTask;
+
+    setUp({ authorize: (action, about) => about.subject?.kind === DEAL_A.kind && about.subject.id === DEAL_A.id });
+
+    const myList = loadTaskList(DEAL_A, HARBOR.id).tasks;
+    const myRow = myList.get(mine.id) as ListedTask;
+    const added = { id: uuidv7(), title: "Added", status: TaskStatus.Todo, assigneeUserId: null, dueOn: null, billable: true };
+    const before = counts();
+
+    const refused: Calls = {
+      "saveTask changes it": () => saveTask({ id: theirs.id, clientId: HARBOR.id, title: "Taken over" }),
+      "saveTask changes it and names my record": () => saveTask({ id: theirs.id, clientId: HARBOR.id, title: "Theirs", subject: DEAL_A }),
+      "saveTask moves mine to their record": () => saveTask({ id: mine.id, clientId: HARBOR.id, title: "Mine", subject: DEAL_B }),
+      "saveTask adds one about their record": () => saveTask({ clientId: HARBOR.id, title: "New", subject: DEAL_B }),
+      "saveTask adds one about no record": () => saveTask({ clientId: HARBOR.id, title: "New" }),
+      setTaskStatus: () => setTaskStatus(theirs.id, TaskStatus.Done),
+      logTime: () => logTime({ taskId: theirs.id, workedOn: "2026-12-22", minutes: 30 }),
+      updateTimeEntry: () => updateTimeEntry(theirTime.id, { minutes: 5 }),
+      "updateTimeEntry moves my time to their task": () => updateTimeEntry(myTime.id, { taskId: theirs.id }),
+      deleteTimeEntry: () => deleteTimeEntry(theirTime.id),
+      "the task page": () => taskLoad(request({ id: theirs.id }), RESPONSE),
+      "the tasks page": () => tasksLoad(request(), RESPONSE),
+      loadTaskList: () => loadTaskList(DEAL_B, HARBOR.id),
+      "a list's update": () => otherList.update({ ...theirRow, status: TaskStatus.Done }),
+      "a list's insert": () => otherList.insert({ ...added }),
+      "a list's delete": () => otherList.delete(theirRow),
+    };
+
+    for (const [name, call] of Object.entries(refused)) {
+      const err = throws(call);
+
+      assert(err instanceof ForbiddenError, `${name} threw ${err}`);
+    }
+
+    // Their row sent through my own list, as a row of my record, is not found.
+    const forged = { ...theirRow, subjectKind: DEAL_A.kind, subjectId: DEAL_A.id, status: TaskStatus.Done };
+
+    assert(throws(() => myList.update(forged)) instanceof NotFoundError, "their row through my list");
+    equal(counts(), before);
+
+    // The same person works on the task about their own record.
+    equal(setTaskStatus(mine.id, TaskStatus.Doing).status, TaskStatus.Doing);
+    equal(saveTask({ id: mine.id, clientId: HARBOR.id, title: "Mine, renamed" }).title, "Mine, renamed");
+    equal(taskLoad(request({ id: mine.id }), RESPONSE).canManage, true);
+    equal(updateTimeEntry(myTime.id, { minutes: 45 }).minutes, 45);
+    myList.update({ ...myRow, title: "Mine, renamed", status: TaskStatus.Done });
+    myList.insert({ ...added });
+    equal(loadTaskList(DEAL_A, HARBOR.id).tasks.map((task) => task.title).sort(), ["Added", "Mine, renamed"]);
+  });
+
+  test("the tasks page an app limits to one person holds that person's tasks, whatever the query asks for", () => {
+    setUp();
+
+    recordTask({ clientId: HARBOR.id, title: "Ada's", assigneeUserId: ADA.id });
+    recordTask({ clientId: HARBOR.id, title: "Ben's", assigneeUserId: BEN.id });
+    recordTask({ clientId: NORTHWIND.id, title: "Ben's, at Northwind", assigneeUserId: BEN.id });
+
+    setUp({ authorize: (action, about) => about.assigneeUserId === BEN.id });
+
+    const titles = (query: Record<string, string>, options: { onlyAssignee?: string; onlyClient?: string }) => {
+      return tasksLoad(request({}, query), RESPONSE, options).tasks.map((task) => task.title).sort();
+    };
+
+    equal(titles({ assignee: ADA.id }, { onlyAssignee: BEN.id }), ["Ben's", "Ben's, at Northwind"]);
+    equal(titles({ client: HARBOR.id }, { onlyAssignee: BEN.id, onlyClient: NORTHWIND.id }), ["Ben's, at Northwind"]);
+    assert(throws(() => tasksLoad(request({}, { assignee: BEN.id }), RESPONSE)) instanceof ForbiddenError, "not limited");
   });
 
   test("the functions an app calls from its own code ask no hook", () => {

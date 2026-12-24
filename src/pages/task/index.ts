@@ -1,5 +1,5 @@
 import { Request, Response } from "@elements/app";
-import { authorize, workTasksOptions } from "../../configure";
+import { aboutTask, authorize, workTasksOptions } from "../../configure";
 import {
   CLIENT_WORDS,
   ClientOption,
@@ -92,7 +92,8 @@ export interface TaskLinks {
 /**
  * Loads the page of the task whose id is `req.params.id`, so an app routes
  * it at an address that ends in `:id`. The query's `page` is the page of the task's time.
- * It throws a NotFoundError when no task has the id. It has a route's
+ * It throws a NotFoundError when no task has the id. The authorize hook is
+ * given the task's record, client and assignee. It has a route's
  * signature, so an app's route passes its own req and res, and options for
  * the page's words and for no billing. With no billing the task's time is
  * not read.
@@ -100,11 +101,12 @@ export interface TaskLinks {
  * @server
  */
 export default function load(req: Request, res: Response, shown: PageOptions = {}): TaskData {
-  authorize(WorkTasksAction.Read);
+  const task = findTask(String(req.params?.id ?? ""));
+
+  authorize(WorkTasksAction.Read, aboutTask(task));
 
   const options = workTasksOptions();
-  const context = pageContext();
-  const task = findTask(String(req.params?.id ?? ""));
+  const context = pageContext(aboutTask(task));
   const billing = shown.billing !== false;
 
   let page = pageNumber(req.query?.page);

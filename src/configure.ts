@@ -1,5 +1,5 @@
 import { ForbiddenError } from "@elements/app";
-import { ClientOption, UnbilledLine, UserOption, WorkTasksAction } from "./models";
+import { ClientOption, UnbilledLine, UserOption, WorkTasksAction, WorkTasksRequest } from "./models";
 
 /**
  * Plain values from the app's config.jsoc, passed as `config.workTasks`.
@@ -23,11 +23,21 @@ export interface WorkTasksHooks {
    * true to allow it. Any other answer refuses: false, nothing, or no
    * `authorize` passed. It may also throw to refuse, such as an AuthError
    * that sends a signed-out person to sign in, and that error is thrown on
-   * unchanged. Every page's load function and every `@rpc` function calls
-   * it first with the action it performs. It may return a promise, which is
-   * awaited before anything is read or written.
+   * unchanged. Every page's load function, every `@rpc` function and every
+   * handler of the live task list calls it first with the action it
+   * performs. It may return a promise, which is awaited before anything is
+   * read or written.
+   *
+   * `about` is what the request reads or changes. `about.userId` is the
+   * current user. For one task, and for time logged on it,
+   * `about.subject` is the record the task is about, `about.clientId` its
+   * client and `about.assigneeUserId` its assignee, so
+   * `about.assigneeUserId === about.userId` is "their own task". For a
+   * change, a status change or a delete they are the stored task's, read
+   * by its id. For a project `about.clientId` is its client. On a page of
+   * many tasks they are what the app's page limited the page to, or null.
    */
-  authorize?: (action: WorkTasksAction) => boolean | Promise<boolean>;
+  authorize?: (action: WorkTasksAction, about: WorkTasksRequest) => boolean | Promise<boolean>;
 
   /**
    * The id of the current user: who is logging time, and whose week the
@@ -92,15 +102,51 @@ export function workTasksOptions(): Required<WorkTasksOptions> {
  * @server
  * @redirect to=authorizeAsync
  */
-export function authorize(action: WorkTasksAction): void {
+export function authorize(action: WorkTasksAction, about: About = {}): void {
   throw new Error("@elements/work-tasks: authorize() is called through authorizeAsync().");
 }
 
 /** @server */
-export async function authorizeAsync(action: WorkTasksAction): Promise<void> {
-  if (!hooks.authorize || (await hooks.authorize(action)) !== true) {
+export async function authorizeAsync(action: WorkTasksAction, about: About = {}): Promise<void> {
+  if (!hooks.authorize) {
     throw new ForbiddenError();
   }
+
+  const request: WorkTasksRequest = {
+    userId: await currentUserAsync(),
+    subject: about.subject ?? null,
+    clientId: about.clientId ?? null,
+    assigneeUserId: about.assigneeUserId ?? null,
+  };
+
+  if ((await hooks.authorize(action, request)) !== true) {
+    throw new ForbiddenError();
+  }
+}
+
+/**
+ * What a caller of `authorize` says its request is about. A field left out
+ * is null in what the hook receives.
+ */
+export type About = Partial<Omit<WorkTasksRequest, "userId">>;
+
+/**
+ * What a request for one stored task is about: the record the task is
+ * about, its client and its assignee.
+ */
+export function aboutTask(task: {
+  subjectKind: string | null;
+  subjectId: string | null;
+  clientId: string;
+  assigneeUserId: string | null;
+}): About {
+  return {
+    subject: task.subjectKind !== null && task.subjectId !== null
+      ? { kind: task.subjectKind, id: task.subjectId }
+      : null,
+    clientId: task.clientId,
+    assigneeUserId: task.assigneeUserId,
+  };
 }
 
 /**
@@ -114,14 +160,14 @@ export async function authorizeAsync(action: WorkTasksAction): Promise<void> {
  * @server
  * @redirect to=allowedAsync
  */
-export function allowed(action: WorkTasksAction): boolean {
+export function allowed(action: WorkTasksAction, about: About = {}): boolean {
   throw new Error("@elements/work-tasks: allowed() is called through allowedAsync().");
 }
 
 /** @server */
-export async function allowedAsync(action: WorkTasksAction): Promise<boolean> {
+export async function allowedAsync(action: WorkTasksAction, about: About = {}): Promise<boolean> {
   try {
-    await authorizeAsync(action);
+    await authorizeAsync(action, about);
 
     return true;
   } catch (err) {

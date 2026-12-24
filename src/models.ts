@@ -128,6 +128,23 @@ export const CLIENT_WORDS: Words = {
   clients: "clients",
 };
 
+/**
+ * What a request is about, for the app's authorize hook. userId is the
+ * current user's id from the currentUserId hook, or null. For a request
+ * about one task, or about time logged on one, subject is the record the
+ * task is about, clientId its client and assigneeUserId its assignee. For a
+ * project, and for an invoice of unbilled time, clientId is the client. On
+ * a page of many tasks they are what the app's page limited the page to.
+ * A field is null when the request names no such thing: a task about no
+ * record, a task nobody is assigned, or a page of everyone's tasks.
+ */
+export interface WorkTasksRequest {
+  userId: string | null;
+  subject: Subject | null;
+  clientId: string | null;
+  assigneeUserId: string | null;
+}
+
 /** What an app's page decides about a page of the package. */
 export interface PageOptions {
   /** The nouns the page uses. CLIENT_WORDS when left out. */

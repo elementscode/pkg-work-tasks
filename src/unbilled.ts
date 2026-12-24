@@ -1,5 +1,5 @@
 import { Sql, ValidationError, db, sql } from "@elements/app";
-import { checkedDay, checkedId } from "./checks";
+import { checkedDay, checkedId, isId } from "./checks";
 import { entryCentsSql } from "./columns";
 import { authorize, canCreateInvoice, createInvoice } from "./configure";
 import { MinutesSplit, UnbilledClient, UnbilledLine, UnbilledTotals, WeekHours, WorkTasksAction, weekStart } from "./models";
@@ -205,7 +205,7 @@ export function releaseBilled(invoiceLineIds: string[]): number {
  * @rpc
  */
 export function createInvoiceFor(clientId: string): string {
-  authorize(WorkTasksAction.Bill);
+  authorize(WorkTasksAction.Bill, { clientId: isId(clientId) ? clientId : null });
 
   if (!canCreateInvoice()) {
     throw new ValidationError("This app has no createInvoice hook, so it cannot create an invoice from time.");

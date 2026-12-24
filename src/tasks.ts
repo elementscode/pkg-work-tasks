@@ -1,7 +1,7 @@
 import { NotFoundError, Sql, ValidationError, db, sql } from "@elements/app";
 import { checkedDay, checkedId, checkedRate, checkedSubject, isId, optionalDay, typed } from "./checks";
 import { taskColumns } from "./columns";
-import { allowed, authorize, clientOptions } from "./configure";
+import { About, aboutTask, allowed, authorize, clientOptions } from "./configure";
 import {
   NewTask,
   Paged,
@@ -327,18 +327,32 @@ export function addTask(input: NewTask, id: string | null): Task {
 
 /**
  * Adds a task, or with an id changes it. A status of done sets completedAt.
+ * The authorize hook is given the stored task's record, client and
+ * assignee for a change, and the new ones for a new task or a task the
+ * change moves to another record or client.
  * Setting or changing a task's rate also needs the Bill action, and a
  * caller without it gets the task back with a null rateCents.
  *
  * @rpc
  */
 export function saveTask(input: NewTask): Task {
-  authorize(WorkTasksAction.ManageTasks);
-
   const stored = input.id === undefined ? null : findTask(input.id);
+  const before = stored === null ? null : aboutTask(stored);
+  const after = aboutSaved(input, stored);
+
+  // A change is asked about the stored task. A new task, and a change that
+  // moves a task to another record or another client, is asked about the
+  // record and the client the task is written under.
+  if (before !== null) {
+    authorize(WorkTasksAction.ManageTasks, before);
+  }
+
+  if (before === null || !sameRecord(before, after)) {
+    authorize(WorkTasksAction.ManageTasks, after);
+  }
 
   if (input.rateCents !== undefined && input.rateCents !== (stored?.rateCents ?? null)) {
-    authorize(WorkTasksAction.Bill);
+    authorize(WorkTasksAction.Bill, before ?? after);
   }
 
   if (stored === null || stored.clientId !== input.clientId) {
@@ -347,7 +361,39 @@ export function saveTask(input: NewTask): Task {
 
   const saved = recordTask(input);
 
-  return allowed(WorkTasksAction.Bill) ? saved : taskWithoutMoney(saved);
+  return allowed(WorkTasksAction.Bill, aboutTask(saved)) ? saved : taskWithoutMoney(saved);
+}
+
+/* What a task will be about once an input is saved over the stored task.
+   A field that is not a record or an id is null here, and recordTask
+   refuses it. */
+function aboutSaved(input: NewTask, stored: Task | null): About {
+  const kept = stored === null ? null : aboutTask(stored);
+  let subject = kept?.subject ?? null;
+  let assigneeUserId = kept?.assigneeUserId ?? null;
+
+  if (input.subject !== undefined) {
+    subject = input.subject !== null && typeof input.subject.kind === "string" && isId(input.subject.id)
+      ? { kind: input.subject.kind, id: input.subject.id }
+      : null;
+  }
+
+  if (input.assigneeUserId !== undefined) {
+    assigneeUserId = isId(input.assigneeUserId) ? input.assigneeUserId : null;
+  }
+
+  return {
+    subject,
+    clientId: isId(input.clientId) ? input.clientId : null,
+    assigneeUserId,
+  };
+}
+
+/* Whether two requests name the same record and the same client. */
+function sameRecord(a: About, b: About): boolean {
+  return a.clientId === b.clientId
+    && (a.subject?.kind ?? null) === (b.subject?.kind ?? null)
+    && (a.subject?.id ?? null) === (b.subject?.id ?? null);
 }
 
 /**
@@ -358,12 +404,13 @@ export function saveTask(input: NewTask): Task {
  * @rpc
  */
 export function setTaskStatus(id: string, status: TaskStatus): Task {
-  authorize(WorkTasksAction.ManageTasks);
-
   const stored = findTask(id);
+
+  authorize(WorkTasksAction.ManageTasks, aboutTask(stored));
+
   const saved = recordTask({ id: stored.id, clientId: stored.clientId, title: stored.title, status });
 
-  return allowed(WorkTasksAction.Bill) ? saved : taskWithoutMoney(saved);
+  return allowed(WorkTasksAction.Bill, aboutTask(saved)) ? saved : taskWithoutMoney(saved);
 }
 
 /**

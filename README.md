@@ -122,13 +122,41 @@ With `@elements/auth` and `@elements/work-clients`:
 import * as auth from "@elements/auth";
 import * as workClients from "@elements/work-clients";
 import * as workTasks from "@elements/work-tasks";
+import { WorkTasksAction } from "@elements/work-tasks/models";
 
 workTasks.configure({}, {
-  authorize: () => auth.currentUser() !== undefined,
+  authorize: (action, about) => {
+    if (auth.currentUser() === undefined) {
+      return false;
+    }
+
+    if (isManager()) {
+      return true;
+    }
+
+    return action === WorkTasksAction.Read || about.assigneeUserId === about.userId;
+  },
   currentUserId: () => auth.currentUser()?.id ?? null,
   clients: () => workClients.clientOptions(),
   users: () => auth.listUsers().map((user) => ({ id: user.id, name: user.name || user.email })),
 });
+```
+
+`about` is `{ userId, subject, clientId, assigneeUserId }`. `about.userId` is
+the current user. For a task, and for time logged on a task, `about.subject`
+is the record the task is about (`{ kind, id }`, or `null`), `about.clientId`
+its client and `about.assigneeUserId` its assignee, or `null`. For a change, a
+status change and a change through `<TaskList>` they are the stored task's.
+For a new task they are the new task's, and `saveTask` asks a second time
+with the new record and client when a change moves a task to another one.
+For a project and for `createInvoiceFor`, `about.clientId` is the client and
+the other two are `null`. For `loadTaskList` they are its `subject` and
+`clientId`. For the `load` of `tasks` they are the `onlyAssignee` and
+`onlyClient` the app passed, or `null`, and for `projects`, `time` and
+`unbilled` all three are `null`.
+
+```ts app/pages/tasks/index.ts
+return new html({ data: load(req, res, isManager() ? {} : { onlyAssignee: userId }) });
 ```
 
 With no `createInvoice` hook the unbilled page has no Create invoice button.
@@ -151,7 +179,7 @@ as `"2026-12-21"`, and an id is a UUID. A function marked `@rpc` calls
 | `recordProject(input)`, `recordTask(input)`, `recordTime(input: NewTimeEntry & { userId: string })` | The same writes as `saveProject`, `saveTask` and `logTime` with no access check. |
 | `listTasks(filter?: { clientId?, projectId?, subject?, assigneeUserId?, status?, dueBy?, open? }): TaskWithTotals[]` | Tasks, each with its `minutes` and `projectName`, open tasks first. `subject` keeps the tasks about one record. |
 | `saveTask(input: NewTask): Task` | `@rpc`. Adds a task, or with an `id` changes it. A `NewTask` is `{ clientId, title: "Draft the home page" }` with the optional `id`, `projectId`, `subject`, `notes`, `status`, `assigneeUserId`, `dueOn`, `billable` and `rateCents`. A `subject` is `{ kind: "deal", id }`: the app chooses the word, and the id is the record's. |
-| `loadTaskList(subject, clientId, options?): TaskListData` | What `<TaskList>` draws: a live view of the open tasks about the record and the tasks finished in the last 30 days. A task added through the list is filed under `clientId`. It calls `authorize` with `Read`. |
+| `loadTaskList(subject, clientId, options?): TaskListData` | What `<TaskList>` draws: a live view of the open tasks about the record that are filed under `clientId`, and the ones finished in the last 30 days. A task added through the list is filed under `clientId`. It calls `authorize` with `Read`. |
 | `setTaskStatus(id, status: TaskStatus): Task` | `@rpc`. Sets a task's status. |
 | `resolveRateCents(taskId): number` | The hourly rate of time logged on the task now: the task's `rateCents`, else the project's, else the client's `defaultRateCents`, else 0. |
 | `logTime(input: NewTimeEntry): TimeEntry` | `@rpc`. Logs time, for the current user when `userId` is left out. A `NewTimeEntry` is `{ taskId, workedOn: "2026-12-21", minutes: 90 }` with the optional `userId`, `note`, `billable` and `rateCents`. The package has no timer. |
@@ -186,7 +214,7 @@ The package awaits each hook.
 
 | Hook | Type | What the app supplies |
 |---|---|---|
-| `authorize` | `(action: WorkTasksAction) => boolean \| Promise<boolean>` | `true` to allow the action. Any other answer, and no hook, is a `ForbiddenError`. An error the hook throws is thrown on unchanged. |
+| `authorize` | `(action: WorkTasksAction, about: WorkTasksRequest) => boolean \| Promise<boolean>` | `true` to allow the action. Any other answer, and no hook, is a `ForbiddenError`. An error the hook throws is thrown on unchanged. `about` is `{ userId, subject, clientId, assigneeUserId }`. |
 | `currentUserId` | `() => string \| null \| Promise<string \| null>` | The signed-in person's id, for `logTime` and the week of the time page. |
 | `clients` | `() => ClientOption[] \| Promise<ClientOption[]>` | Every client that can be given work: `{ id, name, defaultRateCents }`. |
 | `users` | `() => UserOption[] \| Promise<UserOption[]>` | The people a task can be assigned to: `{ id, name }`. |
@@ -249,6 +277,9 @@ app calls `releaseBilled` from the invoices package's hooks:
 `tasks` reads the queries `client`, `project`, `assignee` (an id, or `me`)
 and `view=list` for the table of every task. `time` reads `week`, any day
 of the week to show. `task` and `project` throw `NotFoundError` for an unknown `req.params.id`.
+
+The `load` of `tasks` also takes `{ onlyAssignee?, onlyClient? }`: the page
+then holds one person's tasks or one client's, whatever its query asks for.
 
 The `load` of `tasks` and of `task` takes a third argument,
 `{ words?, billing? }`, as does `loadTaskList`. `words` is

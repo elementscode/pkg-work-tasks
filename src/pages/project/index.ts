@@ -86,11 +86,12 @@ export interface ProjectLinks {
  * @server
  */
 export default function load(req: Request, res: Response): ProjectData {
-  authorize(WorkTasksAction.Read);
+  const project = findProject(String(req.params?.id ?? ""));
+
+  authorize(WorkTasksAction.Read, { clientId: project.clientId });
 
   const options = workTasksOptions();
-  const context = pageContext();
-  const project = findProject(String(req.params?.id ?? ""));
+  const context = pageContext({ clientId: project.clientId });
   const tasks = listBoardTasks({ projectId: project.id }, DONE_SHOWN);
   const time = listTimeEntriesPage({ projectId: project.id }, 1, RECENT_TIME);
 

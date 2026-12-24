@@ -1,7 +1,7 @@
 import { NotFoundError, Sql, ValidationError, db, sql } from "@elements/app";
 import { checkedDay, checkedId, checkedRate, isId, typed } from "./checks";
 import { entryCentsSql, timeEntryColumns } from "./columns";
-import { allowed, authorize, currentUser } from "./configure";
+import { About, aboutTask, allowed, authorize, currentUser } from "./configure";
 import {
   NewTimeEntry,
   Paged,
@@ -42,6 +42,32 @@ function taskOf(taskId: string): { id: string; billable: boolean } {
   }
 
   return task;
+}
+
+/* What a request about time on a task is about: the stored task's record,
+   client and assignee. Nothing for an id that names no task, which the
+   write then refuses. */
+function aboutTaskOf(taskId: string): About {
+  if (!isId(taskId)) {
+    return {};
+  }
+
+  const task = db.query<{
+    subjectKind: string | null;
+    subjectId: string | null;
+    clientId: string;
+    assigneeUserId: string | null;
+  }>`
+    select
+      t.subjectKind,
+      t.subjectId,
+      t.clientId,
+      t.assigneeUserId
+    from workTasks.tasks t
+    where t.id = ${taskId}
+  `.first();
+
+  return task ? aboutTask(task) : {};
 }
 
 /* The stored row of a time entry. */
@@ -106,11 +132,12 @@ export function recordTime(input: NewTimeEntry & { userId: string }): TimeEntry 
 export function logTime(input: NewTimeEntry): TimeEntry {
   const me = currentUser();
   const own = input.userId === undefined || input.userId === me;
+  const about = aboutTaskOf(input.taskId);
 
-  authorize(own ? WorkTasksAction.LogTime : WorkTasksAction.ManageTime);
+  authorize(own ? WorkTasksAction.LogTime : WorkTasksAction.ManageTime, about);
 
   if (input.rateCents !== undefined) {
-    authorize(WorkTasksAction.Bill);
+    authorize(WorkTasksAction.Bill, about);
   }
 
   const userId = input.userId ?? me;
@@ -121,15 +148,19 @@ export function logTime(input: NewTimeEntry): TimeEntry {
 
   const saved = recordTime({ ...input, userId });
 
-  return allowed(WorkTasksAction.Bill) ? saved : timeWithoutMoney(saved);
+  return allowed(WorkTasksAction.Bill, about) ? saved : timeWithoutMoney(saved);
 }
 
-/* Authorizes a change to an entry: LogTime for the current user's own
-   entry and ManageTime for anybody else's. Then refuses a billed entry. */
-function authorizeChange(entry: TimeEntry, what: string): void {
-  const own = entry.userId === currentUser();
+/* The action a person needs for an entry: LogTime for the current user's
+   own entry and ManageTime for anybody else's. */
+function timeAction(entry: TimeEntry): WorkTasksAction {
+  return entry.userId === currentUser() ? WorkTasksAction.LogTime : WorkTasksAction.ManageTime;
+}
 
-  authorize(own ? WorkTasksAction.LogTime : WorkTasksAction.ManageTime);
+/* Authorizes a change to an entry, about the stored task the entry's time
+   is logged on. Then refuses a billed entry. */
+function authorizeChange(entry: TimeEntry, what: string): void {
+  authorize(timeAction(entry), aboutTaskOf(entry.taskId));
 
   if (entry.invoiceLineId !== null) {
     throw new ValidationError(
@@ -152,8 +183,15 @@ export function updateTimeEntry(id: string, changes: TimeEntryChanges): TimeEntr
 
   authorizeChange(stored, "changed");
 
+  const about = aboutTaskOf(changes.taskId ?? stored.taskId);
+
+  // An entry moved to another task is also asked about that task.
+  if (changes.taskId !== undefined && changes.taskId !== stored.taskId) {
+    authorize(timeAction(stored), about);
+  }
+
   if (changes.rateCents !== undefined && changes.rateCents !== stored.rateCents) {
-    authorize(WorkTasksAction.Bill);
+    authorize(WorkTasksAction.Bill, about);
   }
 
   const saved = db.tx(() => {
@@ -178,7 +216,7 @@ export function updateTimeEntry(id: string, changes: TimeEntryChanges): TimeEntr
     `.firstOrThrow();
   });
 
-  return allowed(WorkTasksAction.Bill) ? saved : timeWithoutMoney(saved);
+  return allowed(WorkTasksAction.Bill, about) ? saved : timeWithoutMoney(saved);
 }
 
 /**
