@@ -1,4 +1,4 @@
-import { ForbiddenError, LiveTable, Sql, db, sql } from "@elements/app";
+import { ForbiddenError, LiveTable, NotFoundError, Sql, db, sql } from "@elements/app";
 import { checkedId, checkedSubject } from "./checks";
 import { allowed, authorize, currentUser, userOptions } from "./configure";
 import {
@@ -84,11 +84,17 @@ function addListed(item: Partial<ListedTask>): ListedTask {
 }
 
 /* Saves what a list changes of a task: its title, status, assignee and due
-   day. The client and the record stay as stored. */
+   day. The client and the record stay as stored. A task that is not about
+   the list's record is not found, so a list changes only its own tasks. */
 function changeListed(item: ListedTask): ListedTask {
   authorize(WorkTasksAction.ManageTasks);
 
+  const subject = subjectOf(item);
   const stored = findTask(item.id);
+
+  if (stored.subjectKind !== subject.kind || stored.subjectId !== subject.id) {
+    throw new NotFoundError("No task has that id.");
+  }
 
   return db.tx(() => {
     recordTask({

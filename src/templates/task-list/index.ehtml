@@ -1,5 +1,6 @@
 import "./style.css";
 import { uuidv7 } from "@elements/app";
+import { untracked } from "@elements/ui/behaviors";
 import { Button } from "@elements/ui/button";
 import { Checkbox } from "@elements/ui/checkbox";
 import type { ChangeDetails } from "@elements/ui/checkbox";
@@ -43,8 +44,10 @@ function ordered(tasks: Iterable<ListedTask>, settled: string[]): ListedTask[] {
   });
 }
 
+/* The tasks that were done when the page was made. It is read once, with
+   no tracking, so a task finished later does not join it. */
 function settledOf(tasks: Iterable<ListedTask>): string[] {
-  return [...tasks].filter(isDone).map((task) => task.id);
+  return untracked(() => [...tasks].filter(isDone).map((task) => task.id));
 }
 
 /* The due day, and the person when the task is somebody else's. */

@@ -409,6 +409,45 @@ test("schema", () => {
     `, "cannot move to another client");
   });
 
+  test("a task's subject is a kind and an id together, and the kind is a lower case word", () => {
+    setUp();
+
+    const proposal = task();
+    const deal = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+
+    refused(() => db.query`
+      update workTasks.tasks
+      set subjectKind = 'deal'
+      where id = ${proposal.id}
+    `, "tasks_subject_whole");
+
+    refused(() => db.query`
+      update workTasks.tasks
+      set subjectId = ${deal}
+      where id = ${proposal.id}
+    `, "tasks_subject_whole");
+
+    for (const kind of ["Deal", "9deal", "a deal", ""]) {
+      refused(() => db.query`
+        update workTasks.tasks
+        set
+          subjectKind = ${kind},
+          subjectId = ${deal}
+        where id = ${proposal.id}
+      `, "tasks_subject_kind");
+    }
+
+    db.query`
+      update workTasks.tasks
+      set
+        subjectKind = 'purchase-order',
+        subjectId = ${deal}
+      where id = ${proposal.id}
+    `;
+
+    equal([findTask(proposal.id).subjectKind, findTask(proposal.id).subjectId], ["purchase-order", deal]);
+  });
+
   test("updatedAt moves when a row is changed", () => {
     setUp();
 
