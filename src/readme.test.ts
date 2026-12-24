@@ -118,7 +118,8 @@ test("readme", () => {
       me = visitor;
 
       for (const [name, call] of Object.entries(refusedCalls(unassigned.id))) {
-        assert(throws(call) instanceof ForbiddenError, `${name} for ${visitor ? "a user with no role" : "a visitor"}`);
+        // A visitor is refused with a 401 and a user with no role with a 403.
+        assert(throws(call) instanceof (visitor ? ForbiddenError : AuthError), `${name} for ${visitor ? "a user with no role" : "a visitor"}`);
       }
     }
   });
@@ -145,7 +146,8 @@ test("readme", () => {
       me = visitor;
 
       for (const [name, call] of Object.entries(refusedCalls(unassigned.id))) {
-        assert(throws(call) instanceof ForbiddenError, `${name} for ${visitor ? "a user with no role" : "a visitor"}`);
+        // A visitor is refused with a 401 and a user with no role with a 403.
+        assert(throws(call) instanceof (visitor ? ForbiddenError : AuthError), `${name} for ${visitor ? "a user with no role" : "a visitor"}`);
       }
     }
   });

@@ -1,4 +1,4 @@
-import { ForbiddenError, NotFoundError, test, assert, equal, throws } from "@elements/app";
+import { AuthError, NotFoundError, test, assert, equal, throws } from "@elements/app";
 import { ProjectStatus, TaskStatus, WorkTasksAction, addDays, localDay, weekStart } from "./models";
 import projectLoad from "./pages/project";
 import { Project } from "./pages/project/template";
@@ -128,7 +128,7 @@ test("pages", () => {
 
     setUp({ currentUserId: () => null });
 
-    assert(throws(() => ids({ assignee: "me" })) instanceof ForbiddenError, "nobody signed in reads no tasks");
+    assert(throws(() => ids({ assignee: "me" })) instanceof AuthError, "nobody signed in reads no tasks");
   });
 
   test("the Done column holds the 20 tasks finished last", () => {
@@ -441,7 +441,7 @@ test("pages", () => {
     setUp({ currentUserId: undefined });
     work();
 
-    assert(throws(() => timeLoad(request(), RESPONSE)) instanceof ForbiddenError);
+    assert(throws(() => timeLoad(request(), RESPONSE)) instanceof AuthError);
   });
 
   test("the unbilled page lists each client's unbilled time with its lines, and its links come from links", () => {

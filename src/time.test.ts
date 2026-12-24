@@ -1,4 +1,4 @@
-import { ForbiddenError, NotFoundError, ValidationError, test, assert, equal, throws } from "@elements/app";
+import { AuthError, ForbiddenError, NotFoundError, ValidationError, test, assert, equal, throws } from "@elements/app";
 import { WorkTasksAction } from "./models";
 import { recordProject, saveProject } from "./projects";
 import { recordTask } from "./tasks";
@@ -125,10 +125,10 @@ test("time", () => {
 
     const proposal = task();
 
-    assert(throws(() => logTime({ taskId: proposal.id, workedOn: "2026-12-21", minutes: 60 })) instanceof ForbiddenError);
+    assert(throws(() => logTime({ taskId: proposal.id, workedOn: "2026-12-21", minutes: 60 })) instanceof AuthError);
 
     assert(
-      throws(() => logTime({ taskId: proposal.id, userId: BEN.id, workedOn: "2026-12-21", minutes: 60 })) instanceof ForbiddenError,
+      throws(() => logTime({ taskId: proposal.id, userId: BEN.id, workedOn: "2026-12-21", minutes: 60 })) instanceof AuthError,
       "a person named in the call signs nobody in",
     );
 

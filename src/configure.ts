@@ -1,4 +1,4 @@
-import { ForbiddenError } from "@elements/app";
+import { AuthError, ForbiddenError } from "@elements/app";
 import { ClientOption, UnbilledLine, UserOption, WorkTasksAction, WorkTasksRequest } from "./models";
 
 /**
@@ -27,7 +27,7 @@ export interface WorkTasksHooks {
    * it performs. It may return a promise, which is awaited before anything
    * is read or written. With nobody signed in, which is a `currentUserId`
    * that answers null or is not passed, the package refuses with a
-   * ForbiddenError and does not call it.
+   * AuthError and does not call it.
    *
    * `about` is what the request reads or changes. `about.userId` is the
    * signed-in user, always an id. For one task, and for time logged on it,
@@ -111,13 +111,14 @@ export function authorize(action: WorkTasksAction, about: About = {}): void {
 
 /** @server */
 export async function authorizeAsync(action: WorkTasksAction, about: About = {}): Promise<void> {
+  // Nobody is signed in. The package has no public action, so it refuses
+  // here, with the error of a missing sign-in, and the hook is never asked
+  // to decide for nobody.
+  const userId = await requireUserAsync();
+
   if (!hooks.authorize) {
     throw new ForbiddenError();
   }
-
-  // Nobody is signed in. The package has no public action, so it refuses
-  // here and the hook is never asked to decide for nobody.
-  const userId = await requireUserAsync();
 
   const request: WorkTasksRequest = {
     userId,
@@ -234,7 +235,7 @@ export async function currentUserAsync(): Promise<string | null> {
 }
 
 /**
- * The id of the current user, or a ForbiddenError when nobody is signed
+ * The id of the current user, or an AuthError when nobody is signed
  * in. A function a browser reaches calls it before it reads a row by an id
  * the browser sent, so nobody learns whether an id names a row.
  *
@@ -250,7 +251,7 @@ export async function requireUserAsync(): Promise<string> {
   const userId = await currentUserAsync();
 
   if (userId === null) {
-    throw new ForbiddenError();
+    throw new AuthError();
   }
 
   return userId;

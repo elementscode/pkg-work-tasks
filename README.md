@@ -64,7 +64,7 @@ workTasks.configure({}, {
 
 These three hooks make the pages work, and this call takes the first two
 from `@elements/auth`. Every page and function is for a signed-in user: with
-nobody signed in the package refuses with a `ForbiddenError` before it asks
+nobody signed in the package throws an `AuthError` before it asks
 `authorize`. Each id is a UUID.
 
 ### Routes
@@ -250,7 +250,7 @@ The package awaits each hook.
 | Hook | Type | What the app supplies |
 |---|---|---|
 | `authorize` | `(action: WorkTasksAction, about: WorkTasksRequest) => boolean \| Promise<boolean>` | `true` to allow the action. Any other answer, and no hook, is a `ForbiddenError`. An error the hook throws is thrown on unchanged. It is asked only about a signed-in user. `about` is `{ userId, subject, clientId, assigneeUserId }`. |
-| `currentUserId` | `() => string \| null \| Promise<string \| null>` | The signed-in person's id, for `logTime` and the week of the time page. `null` is nobody, and every page and function then throws a `ForbiddenError`. |
+| `currentUserId` | `() => string \| null \| Promise<string \| null>` | The signed-in person's id, for `logTime` and the week of the time page. `null` is nobody, and every page and function then throws an `AuthError`. |
 | `clients` | `() => ClientOption[] \| Promise<ClientOption[]>` | Every client that can be given work: `{ id, name, defaultRateCents }`. |
 | `users` | `() => UserOption[] \| Promise<UserOption[]>` | The people a task can be assigned to: `{ id, name }`. |
 | `createInvoice` | `(clientId: string, lines: UnbilledLine[]) => string \| Promise<string>` | Creates an invoice from the lines, calls `markBilled` for each line's `entryIds`, and returns the id of the invoice. A throw undoes the billed marks. |

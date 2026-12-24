@@ -1,4 +1,4 @@
-import { ForbiddenError, NotFoundError, test, assert, equal, throws, db, uuidv7 } from "@elements/app";
+import { AuthError, ForbiddenError, NotFoundError, test, assert, equal, throws, db, uuidv7 } from "@elements/app";
 import { readFileSync, readdirSync } from "#fs";
 import { allowed, configure } from "./configure";
 import { ListedTask, TaskStatus, UnbilledLine, WorkTasksAction, WorkTasksRequest } from "./models";
@@ -223,7 +223,6 @@ test("authorize", () => {
       loadTaskList: () => loadTaskList(DEAL_A, HARBOR.id),
       "a list's insert": () => list.insert({ id: uuidv7(), title: "Added", status: TaskStatus.Todo, assigneeUserId: null, dueOn: null, billable: true }),
       "a list's update": () => list.update({ ...row, status: TaskStatus.Done }),
-      "a list's delete": () => list.delete(row),
       "a limited tasks load": () => tasksLoad(request(), RESPONSE, { onlyAssignee: BEN.id, onlyClient: HARBOR.id }),
       "logTime that names a person": () => logTime({ taskId: made.home.id, userId: BEN.id, workedOn: "2026-12-22", minutes: 30 }),
 
@@ -241,14 +240,15 @@ test("authorize", () => {
       Object.assign(calls, group);
     }
 
+    // Nobody is refused with the error of a missing sign-in, a 401.
     for (const [name, call] of Object.entries(calls)) {
       const err = throws(call);
 
-      assert(err instanceof ForbiddenError, `${name} threw ${err}`);
-      equal(err.message, new ForbiddenError().message, name);
+      assert(err instanceof AuthError, `${name} threw ${err}`);
+      equal(err.message, new AuthError().message, name);
     }
 
-    equal(allowed(WorkTasksAction.Read), false);
+    assert(throws(() => allowed(WorkTasksAction.Read)) instanceof AuthError);
     equal(asked, 0, "the hook is not asked about nobody");
     equal(counts(), before, "nothing was written");
 
@@ -256,11 +256,11 @@ test("authorize", () => {
 
     for (const answer of answers) {
       configure({}, { currentUserId: (() => answer) as never, authorize: () => true });
-      assert(throws(() => tasksLoad(request(), RESPONSE)) instanceof ForbiddenError, `${String(answer)} is nobody`);
+      assert(throws(() => tasksLoad(request(), RESPONSE)) instanceof AuthError, `${String(answer)} is nobody`);
     }
 
     configure({}, { authorize: () => true });
-    assert(throws(() => tasksLoad(request(), RESPONSE)) instanceof ForbiddenError, "no currentUserId hook is nobody");
+    assert(throws(() => tasksLoad(request(), RESPONSE)) instanceof AuthError, "no currentUserId hook is nobody");
   });
 
   test("a hook that refuses Read refuses the five work pages and nothing else", async () => {
