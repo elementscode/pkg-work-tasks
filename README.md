@@ -157,9 +157,8 @@ an invoices package, and with no hook that page has no Create invoice
 button. Hooks further down has the hook written with
 `@elements/accounting-invoices`.
 
-The services scaffold shows this package in a full app:
-`apps/services/setup/packages.ts` and
-`apps/services/app/pages/work/tasks/template.ehtml`.
+`elements scaffold show services` describes the services scaffold, which uses
+this package in `setup/packages.ts` and `app/pages/work/tasks/template.ehtml`.
 
 ## Exports
 
