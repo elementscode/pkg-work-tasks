@@ -180,8 +180,13 @@ test("task list", () => {
 
     assert(throws(() => data.tasks.insert(typed({ title: "  " }))) instanceof ValidationError, "no title");
     assert(throws(() => data.tasks.insert(typed({ dueOn: "Friday" }))) instanceof ValidationError, "no day");
-    assert(throws(() => data.tasks.insert(typed({ clientId: NO_ID }))) instanceof ValidationError, "no such client");
+
+    // A list loaded for a client the app does not offer adds nothing.
+    const unknown = loadTaskList(DEAL, NO_ID);
+
+    assert(throws(() => unknown.tasks.insert(typed({ clientId: NO_ID }))) instanceof ValidationError, "no such client");
     equal(titles(DEAL), []);
+    equal(unknown.tasks.length, 0);
   });
 
   test("completing a task through the list sets it done, and unchecking opens it again", () => {
@@ -213,9 +218,57 @@ test("task list", () => {
     const data = loadTaskList(DEAL, HARBOR.id);
     const row = data.tasks.get(task.id) as ListedTask;
 
-    data.tasks.update({ ...row, clientId: NORTHWIND.id, title: "Call back soon" });
+    assert(throws(() => data.tasks.update({ ...row, clientId: NORTHWIND.id, title: "Moved" })) instanceof Error, "another client");
+    equal([findTask(task.id).clientId, findTask(task.id).title], [HARBOR.id, "Call back"]);
+
+    data.tasks.update({ ...row, title: "Call back soon" });
 
     equal([findTask(task.id).clientId, findTask(task.id).title], [HARBOR.id, "Call back soon"]);
+  });
+
+  test("a list for one record and one client adds no task under another client or about another record", () => {
+    setUp();
+
+    const data = loadTaskList(DEAL, HARBOR.id);
+    const counted = () => db.query<{ count: number }>`
+      select count(*)::int as count
+      from workTasks.tasks
+    `.firstOrThrow().count;
+    const before = counted();
+
+    const otherClient = throws(() => data.tasks.insert(typed({ clientId: NORTHWIND.id })));
+    const otherRecord = throws(() => data.tasks.insert(typed({ subjectKind: OTHER_DEAL.kind, subjectId: OTHER_DEAL.id })));
+
+    assert(otherClient instanceof Error, "a row that names another client");
+    assert(otherRecord instanceof Error, "a row that names another record");
+    equal(counted(), before);
+    equal(listTasks({ clientId: NORTHWIND.id }), []);
+    equal(listTasks({ subject: OTHER_DEAL }), []);
+
+    // A row that names neither is filed under the list's client, about the list's record.
+    const sent = typed();
+
+    delete sent.clientId;
+    data.tasks.insert(sent);
+
+    const stored = findTask(sent.id ?? "");
+
+    equal([stored.clientId, stored.subjectKind, stored.subjectId], [HARBOR.id, DEAL.kind, DEAL.id]);
+  });
+
+  test("a list holds the tasks filed under its client, and changes no task of the record under another client", () => {
+    setUp();
+
+    recordTask({ clientId: HARBOR.id, title: "Harbor's", subject: DEAL });
+
+    const other = recordTask({ clientId: NORTHWIND.id, title: "Northwind's", subject: DEAL });
+    const row = loadTaskList(DEAL, NORTHWIND.id).tasks.get(other.id) as ListedTask;
+    const before = storedTask(other.id);
+    const data = loadTaskList(DEAL, HARBOR.id);
+
+    equal(data.tasks.map((task) => task.title), ["Harbor's"]);
+    assert(throws(() => data.tasks.update({ ...row, clientId: HARBOR.id, status: TaskStatus.Done })) instanceof NotFoundError, "complete");
+    equal(storedTask(other.id), before);
   });
 
   test("the list deletes no task, and a view writes only to its own record", () => {

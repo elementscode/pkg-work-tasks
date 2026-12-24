@@ -42,9 +42,17 @@ function listedSelect(where: Sql): Sql {
   `;
 }
 
-/* The where clause of one record's list. */
-function ofSubject(subject: Subject): Sql {
-  return sql`t.subjectKind = ${subject.kind} and t.subjectId = ${subject.id}`;
+/* The where clause of one list: the tasks about its record that are filed
+   under its client. */
+function ofList(item: Partial<ListedTask>): Sql {
+  const subject = subjectOf(item);
+  const clientId = checkedId(item.clientId, "A task's client");
+
+  return sql`
+    t.subjectKind = ${subject.kind}
+    and t.subjectId = ${subject.id}
+    and t.clientId = ${clientId}
+  `;
 }
 
 /* The record a row of a list belongs to. */
@@ -58,7 +66,9 @@ function readListed(id: string): ListedTask {
 }
 
 /* Adds the task a list's form sent, filed under the list's client and about
-   the list's record. It keeps the id the browser gave it. */
+   the list's record. Both are columns of the view's partition, so a row
+   that names another client or another record is refused before this
+   function is called. It keeps the id the browser gave it. */
 function addListed(item: Partial<ListedTask>): ListedTask {
   authorize(WorkTasksAction.ManageTasks);
 
@@ -85,14 +95,19 @@ function addListed(item: Partial<ListedTask>): ListedTask {
 
 /* Saves what a list changes of a task: its title, status, assignee and due
    day. The client and the record stay as stored. A task that is not about
-   the list's record is not found, so a list changes only its own tasks. */
+   the list's record, or not filed under the list's client, is not found,
+   so a list changes only its own tasks. */
 function changeListed(item: ListedTask): ListedTask {
   authorize(WorkTasksAction.ManageTasks);
 
   const subject = subjectOf(item);
   const stored = findTask(item.id);
 
-  if (stored.subjectKind !== subject.kind || stored.subjectId !== subject.id) {
+  if (
+    stored.subjectKind !== subject.kind
+    || stored.subjectId !== subject.id
+    || stored.clientId !== item.clientId
+  ) {
     throw new NotFoundError("No task has that id.");
   }
 
@@ -112,15 +127,16 @@ function changeListed(item: ListedTask): ListedTask {
 
 /**
  * The live rows of every record's task list. A view of it is the tasks
- * about one record, and `loadTaskList` opens one. A write through a view
- * needs the ManageTasks action, and a write from anywhere else reaches the
- * open views through the trigger of the migration. No task is deleted.
+ * about one record that are filed under one client, and `loadTaskList`
+ * opens one. A write through a view needs the ManageTasks action, and a
+ * write from anywhere else reaches the open views through the trigger of
+ * the migration. No task is deleted.
  */
 export const listedTasks: LiveTable<ListedTask> = new LiveTable<ListedTask>({
   table: "workTasks.tasks",
   channel: "workTasks.tasks",
-  fields: ["subjectKind", "subjectId"],
-  select: (partition) => listedSelect(ofSubject(subjectOf(partition as Partial<ListedTask>))),
+  fields: ["subjectKind", "subjectId", "clientId"],
+  select: (partition) => listedSelect(ofList(partition as Partial<ListedTask>)),
   insert: (item) => addListed(item),
   update: (item) => changeListed(item),
 
@@ -144,12 +160,13 @@ export function loadTaskList(subject: Subject, clientId: string, options: PageOp
   authorize(WorkTasksAction.Read);
 
   const ref = checkedSubject(subject);
+  const client = checkedId(clientId, "A task's client");
 
   return {
     subject: ref,
-    clientId: checkedId(clientId, "A task's client"),
+    clientId: client,
     billable: options.billing !== false,
-    tasks: listedTasks.view({ subjectKind: ref.kind, subjectId: ref.id }),
+    tasks: listedTasks.view({ subjectKind: ref.kind, subjectId: ref.id, clientId: client }),
     users: userOptions(),
     currentUserId: currentUser(),
     canManage: allowed(WorkTasksAction.ManageTasks),
