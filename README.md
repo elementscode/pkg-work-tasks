@@ -62,14 +62,12 @@ export default function route(req: Request, res: Response) {
 ```
 
 ```ehtml app/pages/tasks/template.ehtml
-import "#app/shared/styles/page.css";
+import "./style.css";
 import type { TasksData } from "@elements/work-tasks/pages/tasks";
 import { Tasks } from "@elements/work-tasks/pages/tasks/template";
 
 <html lang="en" (data: TasksData)>
-  <head>
-    <title>{data.title}</title>
-  </head>
+  <head><title>{data.title}</title></head>
   <body>
     <Tasks
       {data}
@@ -83,7 +81,11 @@ import { Tasks } from "@elements/work-tasks/pages/tasks/template";
 </html>
 ```
 
-Every page has the same two files, with the folder's name in the two import
+```css app/pages/tasks/style.css
+@import "#app/shared/styles/page.css";
+```
+
+Every page has the same three files, with the folder's name in the two import
 paths, the tag and the data type: `pages/unbilled`, `<Unbilled>` and
 `UnbilledData`.
 
