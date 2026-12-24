@@ -162,7 +162,7 @@ function billableGiven(billable: boolean | undefined, about: About): boolean | u
     return undefined;
   }
 
-  return billable;
+  return allowed(WorkTasksAction.ManageTasks, about) ? billable === true : undefined;
 }
 
 /* The action a person needs for an entry: LogTime for the current user's

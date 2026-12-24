@@ -98,6 +98,28 @@ test("time", () => {
     equal(listTimeEntries(), []);
   });
 
+  test("only a person who manages the task sets billable, and for anyone else the task's or the stored value stands", () => {
+    setUp();
+
+    const internal = recordTask({ clientId: HARBOR.id, title: "Team meeting", billable: false });
+    const proposal = task();
+
+    allowOnly([WorkTasksAction.LogTime]);
+
+    equal(logTime({ taskId: internal.id, workedOn: "2026-12-21", minutes: 30, billable: true }).billable, false, "the task's stands");
+    equal(logTime({ taskId: proposal.id, workedOn: "2026-12-21", minutes: 30, billable: false }).billable, true);
+
+    const entry = logTime({ taskId: internal.id, workedOn: "2026-12-21", minutes: 30 });
+    const changed = updateTimeEntry(entry.id, { minutes: 45, billable: true });
+
+    equal([changed.minutes, changed.billable], [45, false], "the stored value stands and the rest is saved");
+
+    allowOnly([WorkTasksAction.LogTime, WorkTasksAction.ManageTasks]);
+
+    equal(updateTimeEntry(entry.id, { billable: true }).billable, true, "a person who manages the task sets it");
+    equal(logTime({ taskId: internal.id, workedOn: "2026-12-21", minutes: 30, billable: true }).billable, true);
+  });
+
   test("with nobody signed in, logTime is refused, for oneself and for a person named", () => {
     setUp({ currentUserId: () => null });
 

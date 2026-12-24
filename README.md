@@ -346,7 +346,7 @@ passed as `config.workTasks`.
 | `WorkTasksAction` | Functions it guards |
 |---|---|
 | `Read` | The `load` of the tasks, task, projects, project and time pages, and `loadTaskList`. |
-| `ManageTasks` | `saveTask`, `setTaskStatus`, and adding or completing a task in `<TaskList>`. |
+| `ManageTasks` | `saveTask`, `setTaskStatus`, and adding or completing a task in `<TaskList>`. Setting `billable` on a time entry: for a person without it a new entry takes its task's `billable` and a changed entry keeps its own. |
 | `ManageProjects` | `saveProject`. |
 | `LogTime` | `logTime`, `updateTimeEntry` and `deleteTimeEntry` for the current user's own entry. |
 | `ManageTime` | `logTime`, `updateTimeEntry` and `deleteTimeEntry` for another person's entry. |
