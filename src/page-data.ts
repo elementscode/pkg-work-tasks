@@ -7,19 +7,35 @@ import { clientWithoutMoney } from "./viewer";
 
 /**
  * What an app's page limited a page to, as the queries and the authorize
- * hook take it: one person's tasks, one client's, both or neither. A value
- * that is not an id limits nothing.
+ * hook take it: one person's tasks, one client's, both or neither. A limit
+ * left out is null. A limit that is given and is not an id is an id no row
+ * has, so the page holds no row.
  */
 export interface Scope {
   assigneeUserId: string | null;
   clientId: string | null;
 }
 
+/* An id no row has. A limit an app passed that is not an id becomes it, so
+   the page holds no row. */
+const NO_ROW = "00000000-0000-0000-0000-000000000000";
+
+/* One limit of a page: null when the app left it out, the id when it is
+   one, and otherwise the id no row has. A limit that is given never limits
+   nothing. */
+function limitOf(given: unknown): string | null {
+  if (given === undefined || given === null || given === "") {
+    return null;
+  }
+
+  return isId(given) ? given : NO_ROW;
+}
+
 /** The scope of a page from the options its load function was given. */
 export function scopeOf(options: PageScope): Scope {
   return {
-    assigneeUserId: isId(options.onlyAssignee) ? options.onlyAssignee : null,
-    clientId: isId(options.onlyClient) ? options.onlyClient : null,
+    assigneeUserId: limitOf(options.onlyAssignee),
+    clientId: limitOf(options.onlyClient),
   };
 }
 

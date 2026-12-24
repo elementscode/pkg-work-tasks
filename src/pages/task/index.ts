@@ -104,7 +104,9 @@ export interface TaskLinks {
 export default function load(req: Request, res: Response, shown: PageOptions = {}): TaskData {
   requireUser();
 
-  const task = taskNamed(String(req.params?.id ?? ""), WorkTasksAction.Read);
+  // The route's id is not converted: a value that is not the text of an id
+  // names no task, and the hook is not asked about it.
+  const task = taskNamed(req.params?.id, WorkTasksAction.Read);
 
   authorize(WorkTasksAction.Read, aboutTask(task));
 

@@ -1,5 +1,5 @@
 import { NotFoundError, Sql, ValidationError, db, sql } from "@elements/app";
-import { checkedDay, checkedId, checkedRate, checkedSubject, isId, optionalDay, typed } from "./checks";
+import { checkedDay, checkedId, checkedRate, checkedSubject, isId, optionalDay, optionalId, typed } from "./checks";
 import { taskColumns } from "./columns";
 import { About, aboutTask, allowed, authorize, clientOptions, requireUser } from "./configure";
 import {
@@ -179,11 +179,16 @@ export function storedTask(id: string): TaskWithTotals | null {
  * task would give, so the answer does not say whether the id names a task.
  * Only a caller the hook allows gets the NotFoundError. `about` is what the
  * hook is asked about when there is no task. The caller then asks the hook
- * about the task returned.
+ * about the task returned. A value that is not the text of an id names no
+ * task: it gets the NotFoundError and the hook is not asked.
  *
  * @server
  */
-export function taskNamed(id: string, action: WorkTasksAction, about: About = {}): TaskWithTotals {
+export function taskNamed(id: unknown, action: WorkTasksAction, about: About = {}): TaskWithTotals {
+  if (!isId(id)) {
+    throw new NotFoundError("No task has that id.");
+  }
+
   const task = storedTask(id);
 
   if (task === null) {
@@ -378,11 +383,15 @@ export function addTask(input: NewTask, id: string | null): Task {
 export function saveTask(input: NewTask): Task {
   requireUser();
 
+  // Every id the browser sent is read once, here, and a value that is not
+  // an id is refused before the hook is asked. Every line below uses these
+  // values and never the ones the browser sent.
+  const sent = sentTask(input);
   const edit = { change: TaskChange.Edit };
-  const stored = input.id === undefined ? null : taskNamed(input.id, WorkTasksAction.ManageTasks, edit);
+  const stored = sent.id === undefined ? null : taskNamed(sent.id, WorkTasksAction.ManageTasks, edit);
   const before = stored === null ? null : aboutTask(stored);
-  const after = aboutSaved(input, stored);
-  const change = stored === null ? TaskChange.Add : changeOf(input, stored);
+  const after = aboutSaved(sent, stored);
+  const change = stored === null ? TaskChange.Add : changeOf(sent, stored);
 
   // A change is asked about the stored task. A new task, and a change that
   // moves a task to another record or another client, is asked about the
@@ -395,41 +404,48 @@ export function saveTask(input: NewTask): Task {
     authorize(WorkTasksAction.ManageTasks, { ...after, change });
   }
 
-  if (input.rateCents !== undefined && input.rateCents !== (stored?.rateCents ?? null)) {
+  if (sent.rateCents !== undefined && sent.rateCents !== (stored?.rateCents ?? null)) {
     authorize(WorkTasksAction.Bill, before ?? after);
   }
 
-  if (stored === null || stored.clientId !== input.clientId) {
-    checkClientOffered(checkedId(input.clientId, "A task's client"));
+  if (stored === null || stored.clientId !== sent.clientId) {
+    checkClientOffered(sent.clientId);
   }
 
-  const saved = recordTask(input);
+  const saved = recordTask(sent);
 
   return allowed(WorkTasksAction.Bill, aboutTask(saved)) ? saved : taskWithoutMoney(saved);
 }
 
-/* What a task will be about once an input is saved over the stored task.
-   A field that is not a record or an id is null here, and recordTask
-   refuses it. */
-function aboutSaved(input: NewTask, stored: Task | null): About {
-  const kept = stored === null ? null : aboutTask(stored);
-  let subject = kept?.subject ?? null;
-  let assigneeUserId = kept?.assigneeUserId ?? null;
-
-  if (input.subject !== undefined) {
-    subject = input.subject !== null && typeof input.subject.kind === "string" && isId(input.subject.id)
-      ? { kind: input.subject.kind, id: input.subject.id }
-      : null;
-  }
-
-  if (input.assigneeUserId !== undefined) {
-    assigneeUserId = isId(input.assigneeUserId) ? input.assigneeUserId : null;
+/* The task saveTask was sent, with every id in it checked: the task's own,
+   its client's, its project's, its record's and its assignee's. An id that
+   is not the text of a row id throws here, before the authorize hook is
+   asked: the NotFoundError of a task for the task's own id, and the
+   ValidationError of the field for the others. A project and an assignee
+   sent as empty text are none, which is null. */
+function sentTask(input: NewTask): NewTask {
+  if (input.id !== undefined && !isId(input.id)) {
+    throw new NotFoundError("No task has that id.");
   }
 
   return {
-    subject,
-    clientId: isId(input.clientId) ? input.clientId : null,
-    assigneeUserId,
+    ...input,
+    clientId: checkedId(input.clientId, "A task's client"),
+    projectId: optionalId(input.projectId, "A task's project"),
+    subject: input.subject === undefined || input.subject === null ? input.subject : checkedSubject(input.subject),
+    assigneeUserId: optionalId(input.assigneeUserId, "An assignee"),
+  };
+}
+
+/* What a task will be about once what was sent is saved over the stored
+   task. sent is what sentTask() returned, so every id in it is an id. */
+function aboutSaved(sent: NewTask, stored: Task | null): About {
+  const kept = stored === null ? null : aboutTask(stored);
+
+  return {
+    subject: sent.subject === undefined ? kept?.subject ?? null : sent.subject,
+    clientId: sent.clientId,
+    assigneeUserId: sent.assigneeUserId === undefined ? kept?.assigneeUserId ?? null : sent.assigneeUserId,
   };
 }
 

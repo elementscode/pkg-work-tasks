@@ -1,7 +1,7 @@
 import { Sql, ValidationError, db, sql } from "@elements/app";
-import { checkedDay, checkedId, isId } from "./checks";
+import { checkedDay, checkedId } from "./checks";
 import { entryCentsSql } from "./columns";
-import { authorize, canCreateInvoice, createInvoice } from "./configure";
+import { authorize, canCreateInvoice, createInvoice, requireUser } from "./configure";
 import { MinutesSplit, UnbilledClient, UnbilledLine, UnbilledTotals, WeekHours, WorkTasksAction, weekStart } from "./models";
 
 /**
@@ -205,20 +205,27 @@ export function releaseBilled(invoiceLineIds: string[]): number {
  * @rpc
  */
 export function createInvoiceFor(clientId: string): string {
-  authorize(WorkTasksAction.Bill, { clientId: isId(clientId) ? clientId : null });
+  requireUser();
+
+  // The client's id is read once, here, and a value that is not an id is
+  // refused before the hook is asked. The hook, the lines and the invoice
+  // all take this one value.
+  const client = checkedId(clientId, "A client");
+
+  authorize(WorkTasksAction.Bill, { clientId: client });
 
   if (!canCreateInvoice()) {
     throw new ValidationError("This app has no createInvoice hook, so it cannot create an invoice from time.");
   }
 
   return db.tx(() => {
-    const lines = unbilledLines(clientId);
+    const lines = unbilledLines(client);
 
     if (lines.length === 0) {
       throw new ValidationError("This client has no unbilled time to invoice.");
     }
 
-    const invoiceId = createInvoice(clientId, lines);
+    const invoiceId = createInvoice(client, lines);
     const entryIds = lines.flatMap((line) => line.entryIds);
 
     const left = db.query<{ id: string }>`

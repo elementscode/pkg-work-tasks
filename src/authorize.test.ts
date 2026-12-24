@@ -819,7 +819,6 @@ test("authorize", () => {
 
       equal(stored[0], "ForbiddenError", `${each.name}, an id that names a row`);
       equal(answer(() => each.call(NO_ID)), stored, `${each.name}, an id that names no row`);
-      equal(answer(() => each.call("not an id")), stored, `${each.name}, a text that is no id`);
     }
 
     equal(counts(), before, "nothing was written");

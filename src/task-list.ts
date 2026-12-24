@@ -1,5 +1,5 @@
 import { ForbiddenError, LiveTable, NotFoundError, Sql, db, sql } from "@elements/app";
-import { checkedId, checkedSubject, isId } from "./checks";
+import { checkedId, checkedSubject, isId, optionalId } from "./checks";
 import { aboutTask, allowed, authorize, currentUser, requireUser, userOptions } from "./configure";
 import {
   ListedTask,
@@ -70,12 +70,18 @@ function readListed(id: string): ListedTask {
    that names another client or another record is refused before this
    function is called. It keeps the id the browser gave it. */
 function addListed(item: Partial<ListedTask>): ListedTask {
+  // Every id of the row is read once, here, and a value that is not an id
+  // is refused before the hook is asked. The task is added with these
+  // values and never with the ones the browser sent.
   const clientId = checkedId(item.clientId, "A task's client");
+  const subject = subjectOf(item);
+  const assigneeUserId = optionalId(item.assigneeUserId, "An assignee") ?? null;
+  const id = checkedId(item.id, "A task");
 
   authorize(WorkTasksAction.ManageTasks, {
-    subject: subjectOf(item),
+    subject,
     clientId,
-    assigneeUserId: isId(item.assigneeUserId) ? item.assigneeUserId : null,
+    assigneeUserId,
     change: TaskChange.Add,
   });
 
@@ -85,13 +91,13 @@ function addListed(item: Partial<ListedTask>): ListedTask {
     const added = addTask(
       {
         clientId,
-        subject: subjectOf(item),
+        subject,
         title: item.title ?? "",
-        assigneeUserId: item.assigneeUserId ?? null,
+        assigneeUserId,
         dueOn: item.dueOn ?? null,
         billable: item.billable === true,
       },
-      checkedId(item.id, "A task"),
+      id,
     );
 
     return readListed(added.id);
@@ -105,9 +111,18 @@ function addListed(item: Partial<ListedTask>): ListedTask {
 function changeListed(item: ListedTask): ListedTask {
   requireUser();
 
+  // Every id of the row is read once, here, and a value that is not an id
+  // is refused before the hook is asked.
   const subject = subjectOf(item);
   const clientId = checkedId(item.clientId, "A task's client");
-  const stored = storedTask(item.id);
+  const assigneeUserId = optionalId(item.assigneeUserId, "An assignee");
+  const id: unknown = item.id;
+
+  if (!isId(id)) {
+    throw new NotFoundError("No task has that id.");
+  }
+
+  const stored = storedTask(id);
 
   // No task, or a task of another list. A person the hook refuses for the
   // list is refused here as for a task of the list, so the answer does not
@@ -126,7 +141,7 @@ function changeListed(item: ListedTask): ListedTask {
   // A row that keeps the stored title, assignee and due day changes the
   // status and nothing else.
   const statusOnly = item.title === stored.title
-    && (item.assigneeUserId ?? null) === stored.assigneeUserId
+    && (assigneeUserId ?? null) === stored.assigneeUserId
     && (item.dueOn ?? null) === stored.dueOn
     && item.status !== stored.status;
 
@@ -142,7 +157,7 @@ function changeListed(item: ListedTask): ListedTask {
       clientId: stored.clientId,
       title: item.title,
       status: item.status,
-      assigneeUserId: item.assigneeUserId,
+      assigneeUserId,
       dueOn: item.dueOn,
     });
 

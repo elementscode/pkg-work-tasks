@@ -1,11 +1,15 @@
 import { ValidationError } from "@elements/app";
 import { Subject, isDay } from "./models";
 
-const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/* The shape of a row id, as the database writes one: lower case, with
+   nothing around it. */
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
- * Whether text has the shape of a row id. Any other text names no row, and
- * is refused before it reaches the database as a malformed id.
+ * Whether a value is the text of a row id. Any other value names no row,
+ * and is refused before it reaches the database as a malformed id. The
+ * value is not converted: an array, a number, an object and a text with
+ * spaces or capitals are not ids.
  */
 export function isId(text: unknown): text is string {
   return typeof text === "string" && ID.test(text);
@@ -18,6 +22,22 @@ export function checkedId(text: unknown, what: string): string {
   }
 
   return text;
+}
+
+/**
+ * An id that may be left out: undefined when nothing was given, null for
+ * null or empty text, which is none, or the checked id.
+ */
+export function optionalId(text: unknown, what: string): string | null | undefined {
+  if (text === undefined) {
+    return undefined;
+  }
+
+  if (text === null || text === "") {
+    return null;
+  }
+
+  return checkedId(text, what);
 }
 
 const KIND = /^[a-z][a-z0-9-]{0,39}$/;

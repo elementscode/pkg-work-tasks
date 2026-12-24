@@ -356,18 +356,26 @@ export function checkClientOffered(clientId: string): void {
 export function saveProject(input: NewProject): Project {
   requireUser();
 
-  const stored = input.id === undefined ? null : readProject(input.id);
+  // The two ids are read once, here, and a value that is not an id is
+  // refused before the hook is asked. Every line below uses these two
+  // values and never the ones the browser sent.
+  if (input.id !== undefined && !isId(input.id)) {
+    throw new NotFoundError("No project has that id.");
+  }
+
+  const sent: NewProject = { ...input, clientId: checkedId(input.clientId, "A project's client") };
+  const stored = sent.id === undefined ? null : readProject(sent.id);
 
   // An id no project has. A person the hook refuses is refused here as for
   // a project that is stored, so the answer does not say whether the id
   // names a project.
-  if (input.id !== undefined && stored === null) {
+  if (sent.id !== undefined && stored === null) {
     authorize(WorkTasksAction.ManageProjects);
 
     throw new NotFoundError("No project has that id.");
   }
 
-  const given = { clientId: isId(input.clientId) ? input.clientId : null };
+  const given = { clientId: sent.clientId };
   const about = stored === null ? given : { clientId: stored.clientId };
 
   // A change is asked about the stored project's client, and a project
@@ -378,18 +386,18 @@ export function saveProject(input: NewProject): Project {
     authorize(WorkTasksAction.ManageProjects, given);
   }
 
-  const setsBudget = input.budgetCents !== undefined && input.budgetCents !== (stored?.budgetCents ?? null);
-  const setsRate = input.rateCents !== undefined && input.rateCents !== (stored?.rateCents ?? null);
+  const setsBudget = sent.budgetCents !== undefined && sent.budgetCents !== (stored?.budgetCents ?? null);
+  const setsRate = sent.rateCents !== undefined && sent.rateCents !== (stored?.rateCents ?? null);
 
   if (setsBudget || setsRate) {
     authorize(WorkTasksAction.Bill, about);
   }
 
-  if (stored === null || stored.clientId !== input.clientId) {
-    checkClientOffered(checkedId(input.clientId, "A project's client"));
+  if (stored === null || stored.clientId !== sent.clientId) {
+    checkClientOffered(sent.clientId);
   }
 
-  const saved = recordProject(input);
+  const saved = recordProject(sent);
 
   return allowed(WorkTasksAction.Bill, { clientId: saved.clientId }) ? saved : projectWithoutMoney(saved);
 }

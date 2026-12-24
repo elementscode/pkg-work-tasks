@@ -1,4 +1,5 @@
 import { NotFoundError, Request, Response } from "@elements/app";
+import { isId } from "../../checks";
 import { authorize, requireUser, workTasksOptions } from "../../configure";
 import {
   ClientOption,
@@ -92,8 +93,16 @@ export interface ProjectLinks {
 export default function load(req: Request, res: Response, limit: PageScope = {}): ProjectData {
   requireUser();
 
+  const id: unknown = req.params?.id;
+
+  // A value that is not the text of an id names no project, and the hook
+  // is not asked about it.
+  if (!isId(id)) {
+    throw new NotFoundError("No project has that id.");
+  }
+
   const scope = scopeOf(limit);
-  const project = storedProject(String(req.params?.id ?? ""), scopeFilter(scope));
+  const project = storedProject(id, scopeFilter(scope));
 
   // No project, or one outside what the page is limited to. A person the
   // hook refuses is refused here as for a project that is stored, so the

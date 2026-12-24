@@ -45,6 +45,17 @@ function taskOf(taskId: string): { id: string; billable: boolean } {
   return task;
 }
 
+/* The id of the task a browser sent to log time on. A value that is not the
+   text of an id throws the ValidationError of a missing task, before the
+   authorize hook is asked. The value is not converted. */
+function sentTaskId(taskId: unknown): string {
+  if (!isId(taskId)) {
+    throw new ValidationError("Time is logged on a task.");
+  }
+
+  return taskId;
+}
+
 /* What a request about time on a task is about: the stored task's record,
    client and assignee. Nothing for an id that names no task, which the
    write then refuses. */
@@ -75,15 +86,19 @@ function aboutTaskOf(taskId: string): About {
    entry has, a person who would be refused for some stored entry, which is
    one without both the LogTime and the ManageTime action, gets the same
    ForbiddenError, so the answer does not say whether the id names an entry.
-   Only a person with both gets the NotFoundError. */
-function readTimeEntry(id: string): TimeEntry {
-  const entry = isId(id)
-    ? db.query<TimeEntry>`
-      select ${timeEntryColumns()}
-      from workTasks.timeEntries e
-      where e.id = ${id}
-    `.first()
-    : undefined;
+   Only a person with both gets the NotFoundError. A value that is not the
+   text of an id names no entry: it gets the NotFoundError and the hook is
+   not asked. */
+function readTimeEntry(id: unknown): TimeEntry {
+  if (!isId(id)) {
+    throw new NotFoundError("No time entry has that id.");
+  }
+
+  const entry = db.query<TimeEntry>`
+    select ${timeEntryColumns()}
+    from workTasks.timeEntries e
+    where e.id = ${id}
+  `.first();
 
   if (!entry) {
     authorize(WorkTasksAction.LogTime);
@@ -143,8 +158,15 @@ export function recordTime(input: NewTimeEntry & { userId: string }): TimeEntry 
  */
 export function logTime(input: NewTimeEntry): TimeEntry {
   const me = requireUser();
-  const own = input.userId === undefined || input.userId === me;
-  const about = aboutTaskOf(input.taskId);
+
+  // The two ids are read once, here, and a value that is not an id is
+  // refused before the hook is asked. The person the hook's action is
+  // chosen by is the person the entry is written for.
+  const taskId = sentTaskId(input.taskId);
+  const given: unknown = input.userId;
+  const userId = given === undefined || given === null ? me : checkedId(given, "The person who did the work");
+  const own = userId === me;
+  const about = aboutTaskOf(taskId);
 
   authorize(own ? WorkTasksAction.LogTime : WorkTasksAction.ManageTime, about);
 
@@ -153,8 +175,8 @@ export function logTime(input: NewTimeEntry): TimeEntry {
   }
 
   const saved = recordTime({
-    taskId: input.taskId,
-    userId: input.userId ?? me,
+    taskId,
+    userId,
     workedOn: input.workedOn,
     minutes: input.minutes,
     note: input.note,
@@ -207,14 +229,20 @@ function authorizeChange(entry: TimeEntry, what: string): void {
 export function updateTimeEntry(id: string, changes: TimeEntryChanges): TimeEntry {
   requireUser();
 
+  // The task the entry moves to is read once, here, and a value that is
+  // not an id is refused before the hook is asked. Left out, the entry
+  // stays on its task.
+  const given: unknown = changes.taskId;
+  const movedTo = given === undefined || given === null ? null : sentTaskId(given);
   const stored = readTimeEntry(id);
 
   authorizeChange(stored, "changed");
 
-  const about = aboutTaskOf(changes.taskId ?? stored.taskId);
+  const taskId = movedTo ?? stored.taskId;
+  const about = aboutTaskOf(taskId);
 
   // An entry moved to another task is also asked about that task.
-  if (changes.taskId !== undefined && changes.taskId !== stored.taskId) {
+  if (taskId !== stored.taskId) {
     authorize(timeAction(stored), about);
   }
 
@@ -225,7 +253,7 @@ export function updateTimeEntry(id: string, changes: TimeEntryChanges): TimeEntr
   const billable = billableGiven(changes.billable, about) ?? stored.billable;
 
   const saved = db.tx(() => {
-    const task = taskOf(changes.taskId ?? stored.taskId);
+    const task = taskOf(taskId);
     let rateCents = changes.rateCents ?? stored.rateCents;
 
     if (task.id !== stored.taskId && changes.rateCents === undefined) {
