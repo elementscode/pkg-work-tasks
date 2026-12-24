@@ -32,8 +32,7 @@ function selectProjects(filter: Sql, limit: Sql = sql``): Sql {
         from workTasks.tasks t
         where
           t.projectId = p.id
-          and t.status <> ${TaskStatus.Done}::workTasks.taskStatus
-      )::int as openTaskCount,
+          and t.status <> ${TaskStatus.Done}      )::int as openTaskCount,
       coalesce(w.minutes, 0)::int as minutes,
       coalesce(w.billableMinutes, 0)::int as billableMinutes,
       coalesce(w.amountCents, 0)::float8 as amountCents
@@ -64,7 +63,7 @@ function projectFilter(filter: ProjectFilter): Sql {
   }
 
   if (filter.status !== undefined) {
-    filters.push(sql`p.status = ${filter.status}::workTasks.projectStatus`);
+    filters.push(sql`p.status = ${filter.status}`);
   }
 
   return sql.join(filters, sql` and `);
@@ -236,7 +235,7 @@ export function recordProject(input: NewProject): Project {
         ) values (
           ${added.clientId},
           ${added.name},
-          ${added.status}::workTasks.projectStatus,
+          ${added.status},
           ${added.budgetCents}::bigint,
           ${added.rateCents}::bigint,
           ${added.startsOn}::date,
@@ -269,7 +268,7 @@ export function recordProject(input: NewProject): Project {
       set
         clientId = ${changed.clientId},
         name = ${changed.name},
-        status = ${changed.status}::workTasks.projectStatus,
+        status = ${changed.status},
         budgetCents = ${changed.budgetCents}::bigint,
         rateCents = ${changed.rateCents}::bigint,
         startsOn = ${changed.startsOn}::date,

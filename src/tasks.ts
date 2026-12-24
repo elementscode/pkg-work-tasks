@@ -33,7 +33,7 @@ function selectTasks(filter: Sql, limit: Sql): Sql {
     left join workTasks.projects p on p.id = t.projectId
     where ${filter}
     order by
-      t.status,
+      arrayPosition(${Object.values(TaskStatus)}::text[], t.status),
       t.completedAt desc nulls last,
       t.dueOn nulls last,
       t.createdAt,
@@ -65,7 +65,7 @@ function taskFilter(filter: TaskFilter): Sql {
   }
 
   if (filter.status !== undefined) {
-    filters.push(sql`t.status = ${filter.status}::workTasks.taskStatus`);
+    filters.push(sql`t.status = ${filter.status}`);
   }
 
   if (filter.dueBy !== undefined) {
@@ -73,11 +73,11 @@ function taskFilter(filter: TaskFilter): Sql {
   }
 
   if (filter.open === true) {
-    filters.push(sql`t.status <> ${TaskStatus.Done}::workTasks.taskStatus`);
+    filters.push(sql`t.status <> ${TaskStatus.Done}`);
   }
 
   if (filter.open === false) {
-    filters.push(sql`t.status = ${TaskStatus.Done}::workTasks.taskStatus`);
+    filters.push(sql`t.status = ${TaskStatus.Done}`);
   }
 
   return sql.join(filters, sql` and `);
@@ -268,7 +268,7 @@ export function recordTask(input: NewTask): Task {
         subjectId = ${changed.subjectId}::uuid,
         title = ${changed.title},
         notes = ${changed.notes}::text,
-        status = ${changed.status}::workTasks.taskStatus,
+        status = ${changed.status},
         assigneeUserId = ${changed.assigneeUserId}::uuid,
         dueOn = ${changed.dueOn}::date,
         billable = ${changed.billable},
@@ -314,7 +314,7 @@ export function addTask(input: NewTask, id: string | null): Task {
       ${added.subjectId}::uuid,
       ${added.title},
       ${added.notes}::text,
-      ${added.status}::workTasks.taskStatus,
+      ${added.status},
       ${added.assigneeUserId}::uuid,
       ${added.dueOn}::date,
       ${added.billable},

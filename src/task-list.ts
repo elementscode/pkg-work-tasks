@@ -36,8 +36,7 @@ function listedSelect(where: Sql): Sql {
     where
       ${where}
       and (
-        t.status <> ${TaskStatus.Done}::workTasks.taskStatus
-        or t.completedAt >= now() - make_interval(days => ${DONE_DAYS}::int)
+        t.status <> ${TaskStatus.Done}        or t.completedAt >= now() - make_interval(days => ${DONE_DAYS}::int)
       )
   `;
 }

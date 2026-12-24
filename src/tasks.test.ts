@@ -1,7 +1,7 @@
 import { NotFoundError, ValidationError, test, assert, equal, throws } from "@elements/app";
 import { TaskStatus } from "./models";
 import { recordProject } from "./projects";
-import { findTask, listTasks, recordTask, resolveRateCents, saveTask, setTaskStatus } from "./tasks";
+import { findTask, listTasks, listTasksPage, recordTask, resolveRateCents, saveTask, setTaskStatus } from "./tasks";
 import { markBilled } from "./unbilled";
 import { ADA, BEN, HARBOR, LINE_ONE, NORTHWIND, NO_ID, project, setUp, task, time } from "./test-data";
 
@@ -172,6 +172,18 @@ test("tasks", () => {
     equal(listed[0].projectName, "Website");
     equal(listed[1].minutes, 0);
     equal(listed[1].projectName, null);
+  });
+
+  test("listTasks lists the statuses in the order of TaskStatus, not by their letters", () => {
+    setUp();
+
+    // Written in the reverse order, one task for each status.
+    for (const status of [...Object.values(TaskStatus)].reverse()) {
+      recordTask({ clientId: HARBOR.id, title: `A ${status} task`, status });
+    }
+
+    equal(listTasks().map((each) => each.status), Object.values(TaskStatus));
+    equal(listTasksPage({}, 1, 10).rows.map((each) => each.status), Object.values(TaskStatus));
   });
 
   test("listTasks narrows by client, project, assignee, status, due day and open", () => {

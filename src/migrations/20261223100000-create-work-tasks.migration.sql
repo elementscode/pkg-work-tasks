@@ -14,25 +14,6 @@
 
 create schema if not exists workTasks;
 
--- active is being worked on. onHold is paused. done is finished.
-do $$
-begin
-  create type workTasks.projectStatus as enum ('active', 'onHold', 'done');
-exception
-  when duplicate_object then null;
-end;
-$$;
-
--- todo is not started. doing is being worked on. done is finished, and has
--- the instant it was finished in completedAt.
-do $$
-begin
-  create type workTasks.taskStatus as enum ('todo', 'doing', 'done');
-exception
-  when duplicate_object then null;
-end;
-$$;
-
 create or replace function workTasks.touchUpdatedAt()
 returns trigger
 language plpgsql
@@ -53,7 +34,12 @@ create table if not exists workTasks.projects (
   -- foreign key.
   clientId uuid not null,
   name text not null,
-  status workTasks.projectStatus not null default 'active',
+
+  -- active is being worked on. onHold is paused. done is finished.
+  -- The list is the values of ProjectStatus in src/models.ts.
+  status text not null default 'active' constraint projectsStatusCheck check (
+    status in ('active', 'onHold', 'done')
+  ),
 
   -- What the client agreed to spend on the project. Null is no budget.
   budgetCents bigint,
@@ -105,7 +91,13 @@ create table if not exists workTasks.tasks (
   subjectId uuid,
   title text not null,
   notes text,
-  status workTasks.taskStatus not null default 'todo',
+
+  -- todo is not started. doing is being worked on. done is finished, and has
+  -- the instant it was finished in completedAt.
+  -- The list is the values of TaskStatus in src/models.ts.
+  status text not null default 'todo' constraint tasksStatusCheck check (
+    status in ('todo', 'doing', 'done')
+  ),
 
   -- The person the task is assigned to, a row of auth.users. A plain id
   -- the app fills and not a foreign key. Null is nobody.

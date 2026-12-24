@@ -332,12 +332,12 @@ amount is stored. The amount of an entry is
 `round(minutes * rateCents / 60.0)`, and `entryCents(minutes, rateCents)` is
 the same arithmetic in TypeScript.
 
-## Enums
+## Values
 
-| Postgres type | TypeScript enum | Values |
+| Column | TypeScript enum | Values |
 |---|---|---|
-| `workTasks.projectStatus` | `ProjectStatus` | `active`, `onHold`, `done` |
-| `workTasks.taskStatus` | `TaskStatus` | `todo`, `doing`, `done` |
+| `projects.status` | `ProjectStatus` | `active`, `onHold`, `done` |
+| `tasks.status` | `TaskStatus` | `todo`, `doing`, `done` |
 
 ## Tests
 

@@ -22,8 +22,8 @@ export enum WorkTasksAction {
 }
 
 /**
- * Where a project stands. The values are the labels of the Postgres type
- * workTasks.projectStatus.
+ * Where a project stands. The check constraint projectsStatusCheck of
+ * workTasks.projects holds the same list.
  */
 export enum ProjectStatus {
   Active = "active",
@@ -39,8 +39,8 @@ export const PROJECT_STATUSES: ProjectStatus[] = [
 ];
 
 /**
- * Where a task stands. The values are the labels of the Postgres type
- * workTasks.taskStatus. A done task has a completedAt.
+ * Where a task stands. The check constraint tasksStatusCheck of
+ * workTasks.tasks holds the same list. A done task has a completedAt.
  */
 export enum TaskStatus {
   Todo = "todo",
