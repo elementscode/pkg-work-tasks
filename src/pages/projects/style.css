@@ -26,4 +26,11 @@
   .work-tasks-projects-budget.is-over .work-tasks-projects-budget-text {
     color: var(--danger-ink);
   }
+
+  /* The fields of the form are one row as wide as the card, as the table of
+     projects under it is. The class is written twice so this rule holds
+     whichever of the two stylesheets the browser reads last. */
+  .work-tasks-projects-add.work-tasks-projects-add :is(.form-section, .form-footer) {
+    --form-section-fields: 100%;
+  }
 }

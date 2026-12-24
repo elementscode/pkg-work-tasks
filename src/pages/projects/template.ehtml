@@ -180,7 +180,7 @@ function onAdd(data: ProjectsData, form: ProjectForm): void {
 
     <Card e:if={data.canManage}>
       <CardContent>
-        <form onsubmit={() => onAdd(data, form)}>
+        <form class="work-tasks-projects-add" onsubmit={() => onAdd(data, form)}>
           <FormSection title="Add a project">
             <FormRow>
               <Field label="Client">
@@ -197,14 +197,12 @@ function onAdd(data: ProjectsData, form: ProjectForm): void {
               <Field label="Name" error={form.error}>
                 <Input name="name" value={form.name} required />
               </Field>
-            </FormRow>
 
-            <FormRow e:if={data.canBill}>
-              <Field label="Budget">
+              <Field e:if={data.canBill} label="Budget">
                 <Input name="budget" value={form.budget} placeholder="60000" inputmode="decimal" />
               </Field>
 
-              <Field label="Hourly rate">
+              <Field e:if={data.canBill} label="Hourly rate">
                 <Input name="rate" value={form.rate} placeholder="Client's rate" inputmode="decimal" />
               </Field>
             </FormRow>
