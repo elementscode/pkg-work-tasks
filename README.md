@@ -1,3 +1,5 @@
+![The task board: Todo, Doing and Done columns of tasks, each with its company, assignee and due date, and a form to add a task.](.github/work-tasks.png)
+
 # @elements/work-tasks
 
 The work of a service business: tasks for a client, projects that group a
@@ -5,7 +7,13 @@ client's tasks, and the time logged on tasks. Billable time that waits for
 an invoice is called unbilled, and the package gives it to the app as invoice
 lines. Money is an integer number of cents, and a rate is cents per hour.
 
-Its page: https://elements.dev/packages/@elements/work-tasks
+Install [Elements](https://elements.dev), then add this package to your app:
+
+```bash Terminal
+elements install @elements/work-tasks
+```
+
+Or tell your agent to add `@elements/work-tasks` to your app.
 
 A client is a row of another package: this package stores the client's id.
 A task can also name a record of the app that it is about, such as a deal.
